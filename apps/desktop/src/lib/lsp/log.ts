@@ -1,6 +1,6 @@
 /** Show a language server's log: open the file in an editor tab when it lives under a worktree. */
+import { said } from "#lib/shell/said.ts";
 import { toast } from "@codeatlasdev/ui";
-import { marked } from "#lib/shell/notice.svelte.ts";
 import { serverLog } from "#lib/lsp/client.svelte.ts";
 import { locate } from "#lib/lsp/workspace.ts";
 import { openFile } from "#lib/stores/files.svelte.ts";
@@ -19,7 +19,7 @@ export async function openLog(name: string): Promise<{ path: string; text: strin
 			return log;
 		}
 		await navigator.clipboard.writeText(log.path).catch(() => {});
-		marked("copied").info(m.workbench_lsp_log_path_copied({ path: log.path }));
+		said(m.workbench_lsp_log_path_copied({ path: log.path }));
 		return log;
 	} catch {
 		toast.error(m.workbench_lsp_log_unreadable());

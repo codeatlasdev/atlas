@@ -35,13 +35,7 @@
 	{#if live}
 		<div class="value">
 			<code class="ca-selectable" data-testid="pair-link">{pairUrl(live)}</code>
-			<CopyButton
-				size="sm"
-				variant="ghost"
-				label={m.mobile_pair_card_copy_link()}
-				value={pairUrl(live)}
-				toast={m.mobile_pair_card_link_copied()}
-			/>
+			<CopyButton size="sm" variant="ghost" label={m.mobile_pair_card_copy_link()} value={pairUrl(live)} />
 		</div>
 		{#if !short}
 			<p class="hint">{m.crew_access_computer_code_hint()}</p>

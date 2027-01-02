@@ -3,6 +3,7 @@
 	still do, and the task's menu. Its words and steps are the shared thread's.
 -->
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import QuestionCard from "#lib/chat/QuestionCard.svelte";
 	import SentMessage from "#lib/chat/SentMessage.svelte";
 	import { Button, CopyButton, DropdownMenu, DropdownMenuItem, toast } from "@codeatlasdev/ui";
@@ -13,7 +14,6 @@
 	import { behindOf } from "#lib/crew/taskState.ts";
 	import { sharedPeople } from "#lib/crew/people/people.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
-	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { answererAsAuthor, isShared } from "./authors.ts";
 	import AuthorLine from "./AuthorLine.svelte";
@@ -90,7 +90,7 @@
 	function copyId() {
 		void navigator.clipboard
 			.writeText(t.id)
-			.then(() => marked("copied").success(m.crew_live_id_copied()))
+			.then(() => said(m.crew_live_id_copied()))
 			.catch((e) => toast.error(errText(e)));
 	}
 </script>

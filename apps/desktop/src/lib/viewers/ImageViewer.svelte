@@ -1,8 +1,8 @@
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import { onMount } from "svelte";
 	import { toast } from "@codeatlasdev/ui";
 	import { ZoomIn, ZoomOut, Maximize, Copy } from "@lucide/svelte";
-	import { marked } from "#lib/shell/notice.svelte.ts";
 	import Tip from "#lib/components/Tip.svelte";
 	import { formatBytes, extOf } from "#lib/viewers/kind.ts";
 	import { clampZoom, fitScale, wheelZoomFactor, zoomAt } from "#lib/viewers/zoom.ts";
@@ -96,7 +96,7 @@
 	async function copyImage() {
 		try {
 			await copyPicture(Promise.resolve(blob));
-			marked("copied").success(m.viewers_files_image_viewer_copied());
+			said(m.viewers_files_image_viewer_copied());
 		} catch {
 			toast.error(m.viewers_files_image_viewer_copy_failed());
 		}

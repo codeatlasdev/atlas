@@ -84,7 +84,6 @@
 	"mobile_pair_card_error_body": "{error}. Try again; if it keeps failing, restart Atlas.",
 	"mobile_pair_card_error_title": "Could not make a code",
 	"mobile_pair_card_expires_in": "Expires in {time}",
-	"mobile_pair_card_link_copied": "Pairing link copied. In the app, choose Paste link.",
 	"mobile_pair_card_new_code": "New code",
 	"mobile_pair_card_one_time_code": "One-time code",
 	"mobile_pair_card_pair_another": "Pair another phone",

@@ -1,7 +1,7 @@
 /** Export, remove and reveal actions for themes, shared by the Appearance tab. */
+import { said } from "#lib/shell/said.ts";
 import { toast } from "@codeatlasdev/ui";
 import { homeDir } from "@tauri-apps/api/path";
-import { marked } from "#lib/shell/notice.svelte.ts";
 import { api, errText } from "#lib/api.ts";
 import { host } from "#lib/host.ts";
 import { m } from "#lib/i18n/m.ts";
@@ -29,7 +29,7 @@ async function guard(fn: () => Promise<void>) {
 export const copyTheme = (name: string, format: ExportFormat) =>
 	guard(async () => {
 		await navigator.clipboard.writeText(themes.exportTheme(name, format));
-		toast.success(
+		said(
 			format === "json"
 				? m.settings_theme_actions_copied_json({ name })
 				: m.settings_theme_actions_copied_ghostty({ name }),
@@ -54,7 +54,7 @@ export const saveTheme = (name: string, format: ExportFormat) =>
 		});
 		if (!path) return;
 		await host.fsWrite(path, text);
-		marked("saved").success(m.settings_theme_actions_saved({ file: path.split("/").pop() ?? path }));
+		said(m.settings_theme_actions_saved({ file: path.split("/").pop() ?? path }), "saved");
 	});
 
 export const removeTheme = (name: string) =>

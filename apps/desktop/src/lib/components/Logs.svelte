@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { marked } from "#lib/shell/notice.svelte.ts";
+	import { said } from "#lib/shell/said.ts";
 	import { logFile } from "#lib/logs/model.ts";
 	import { usePoll } from "#lib/clock.svelte.ts";
 	import { onDestroy, untrack } from "svelte";
@@ -272,9 +272,7 @@
 	async function copyVisible() {
 		const lines = eng.viewLines();
 		await navigator.clipboard.writeText(format(lines, vp.showTime));
-		marked("copied").success(
-			m.logs_copied_lines({ count: lines.length, amount: formatNumber(lines.length) }),
-		);
+		said(m.logs_copied_lines({ count: lines.length, amount: formatNumber(lines.length) }));
 	}
 
 	/** Last lines of the filtered view with a header that tells a model what it is looking at. */
@@ -283,9 +281,7 @@
 		const scope = only ?? "all services";
 		const head = `Logs of ${project.name} (${scope}${minLevel !== "info" ? `, ${minLevel}+` : ""}${query ? `, matching "${query}"` : ""}), last ${lines.length} lines:`;
 		await navigator.clipboard.writeText(`${head}\n\`\`\`\n${format(lines, vp.showTime)}\n\`\`\``);
-		marked("copied").success(
-			m.logs_copied_lines_for_ai({ count: lines.length, amount: formatNumber(lines.length) }),
-		);
+		said(m.logs_copied_lines_for_ai({ count: lines.length, amount: formatNumber(lines.length) }));
 	}
 
 	/** Copying a selection keeps the plain `text`, not the decorated DOM (timestamps, labels). */

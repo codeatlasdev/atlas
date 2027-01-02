@@ -150,6 +150,8 @@ pub(crate) struct Hub {
     pub(crate) computers: crate::computers::Computers,
     /// One change of `folders.json` at a time.
     pub(crate) folders: Mutex<()>,
+    /// Clones running for a person, and the ones just ended.
+    pub(crate) clones: crate::clone::Jobs,
     pub(crate) channels: crate::channels::Channels,
     /// Atlas Mobile: identity, paired phones, pairing codes (`crate::mobile`).
     pub(crate) mobile: Arc<crate::mobile::Mobile>,
@@ -226,6 +228,7 @@ impl Hub {
             agents: Arc::new(crate::agents::AgentHub::default()),
             computers: crate::computers::Computers::load(dir),
             folders: Default::default(),
+            clones: Default::default(),
             channels: Default::default(),
             mobile: Arc::new(crate::mobile::Mobile::load(dir, false)?.loopback_only(true)),
             crew: crate::crew::CrewHub::new(dir, None, None),
@@ -913,6 +916,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
         agents,
         computers: crate::computers::Computers::load(dir),
         folders: Default::default(),
+        clones: Default::default(),
         channels: Default::default(),
         mobile,
         crew,
@@ -1633,6 +1637,7 @@ async fn answer(
         HostCmd::WorktreeRemove { id } => crate::projects::remove_worktree(hub, &id).await,
         HostCmd::Computer(cmd) => crate::computers::command(hub, cmd, conn_id).await,
         HostCmd::Folder(cmd) => crate::folders::handle(hub, cmd, &hub.origin_of(conn_id)),
+        HostCmd::Clone(cmd) => crate::clone::handle(hub, cmd, &hub.origin_of(conn_id)).await,
         HostCmd::Channel(cmd) => crate::channels::handle_conn(hub, cmd, conn_id).await,
         HostCmd::FsList { path } => crate::fs::list(&path).map_err(Failure::from),
         HostCmd::FsRead { path, max, offset } => {
@@ -2252,6 +2257,7 @@ pub(crate) async fn handle(hub: &Arc<Hub>, cmd: HostCmd, conn_id: u64) -> Result
         | HostCmd::PtyAttachRaw { .. }
         | HostCmd::Computer(_)
         | HostCmd::Folder(_)
+        | HostCmd::Clone(_)
         | HostCmd::Channel(_)
         | HostCmd::FsWatch { .. }
         | HostCmd::FsUnwatch { .. }

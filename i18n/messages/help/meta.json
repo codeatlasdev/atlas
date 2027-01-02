@@ -67,6 +67,7 @@
 		"description": "atlas help screens: cmd_chat",
 		"distinct": "a line of the help screens"
 	},
+	"help_cmd_clone": "One line of atlas --help: what the command atlas clone does",
 	"help_cmd_config": {
 		"description": "atlas help screens: cmd_config",
 		"distinct": "a line of the help screens"
@@ -176,6 +177,7 @@
 	},
 	"help_cmd_machine_remove": "One line of atlas machine --help: the remove command.",
 	"help_cmd_machine_rename": "One line of atlas machine --help: the rename command.",
+	"help_cmd_machine_sessions": "One line of atlas machine --help: the command sessions",
 	"help_cmd_machine_share": "One line of atlas machine --help: the share command.",
 	"help_cmd_machine_status": {
 		"description": "atlas help screens: cmd_machine_status",

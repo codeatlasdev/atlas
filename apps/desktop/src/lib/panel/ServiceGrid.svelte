@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { marked } from "#lib/shell/notice.svelte.ts";
+	import { said } from "#lib/shell/said.ts";
 	import { useSpace } from "#lib/shell/spaceCtx.ts";
 	import { tick } from "svelte";
 	import { api, type ServiceDef } from "#lib/api.ts";
@@ -63,7 +63,7 @@
 
 	async function copyUrl(url: string) {
 		await navigator.clipboard.writeText(url);
-		marked("copied").success(m.shell_toasts_copied_url({ url }));
+		said(m.shell_toasts_copied_url({ url }));
 	}
 
 	function terminal(def: ServiceDef | undefined) {

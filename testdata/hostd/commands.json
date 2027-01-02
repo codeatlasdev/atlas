@@ -370,7 +370,8 @@
     },
     "chat_send": {
       "optional": [
-        "images"
+        "images",
+        "shown"
       ],
       "required": [
         "client_id",
@@ -400,6 +401,7 @@
     "chat_steer": {
       "optional": [
         "images",
+        "shown",
         "text"
       ],
       "required": [
@@ -430,7 +432,9 @@
       ]
     },
     "chat_tell": {
-      "optional": [],
+      "optional": [
+        "shown"
+      ],
       "required": [
         "client_id",
         "conversation",
@@ -457,6 +461,40 @@
       ],
       "required": [
         "dir"
+      ]
+    },
+    "clone_cancel": {
+      "optional": [],
+      "required": [
+        "job"
+      ]
+    },
+    "clone_plan": {
+      "optional": [
+        "name",
+        "parent"
+      ],
+      "required": [
+        "source"
+      ]
+    },
+    "clone_repos": {
+      "optional": [],
+      "required": []
+    },
+    "clone_start": {
+      "optional": [
+        "name",
+        "parent"
+      ],
+      "required": [
+        "source"
+      ]
+    },
+    "clone_status": {
+      "optional": [],
+      "required": [
+        "job"
       ]
     },
     "computer_add": {

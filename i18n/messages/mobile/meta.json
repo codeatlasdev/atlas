@@ -53,7 +53,6 @@
 	"mobile_pair_card_error_body": "Body of the pairing error alert. {error} is the reason hostd gave, in English.",
 	"mobile_pair_card_error_title": "Title of the error alert when hostd could not start pairing.",
 	"mobile_pair_card_expires_in": "Countdown next to the one-time code. {time} is minutes and seconds as m:ss.",
-	"mobile_pair_card_link_copied": "Toast after Copy link. Paste link is a button of the phone app (English only for now), so it stays as the phone shows it.",
 	"mobile_pair_card_new_code": "Button that replaces the pairing code with a fresh one.",
 	"mobile_pair_card_one_time_code": "Accessible name of the six-digit pairing code.",
 	"mobile_pair_card_pair_another": "Main button of the pair card right after a phone paired.",

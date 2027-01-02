@@ -128,3 +128,25 @@ test("under the pointer the tooltip waits 400ms", () => {
 	later.mockRestore();
 	jest.useRealTimers();
 });
+
+// The kit closes a hint when the pointer leaves, on blur and on Escape. A list scrolled by the wheel, or a tab switched
+// by a key, moves the control from under a resting pointer and none of those happen: the hint stayed in mid-air.
+test("the tooltip closes when what holds its control scrolls", async () => {
+	const { target, done } = setup();
+	await openOnHover(target);
+	target.dispatchEvent(new Event("scroll"));
+	flushSync();
+	await tick();
+	expect(target.querySelector(".ctl").getAttribute("data-state")).toBe("closed");
+	done();
+});
+
+test("the tooltip closes when a key shortcut moves the view away", async () => {
+	const { target, done } = setup();
+	await openOnHover(target);
+	window.dispatchEvent(new KeyboardEvent("keydown", { key: "2", metaKey: true, bubbles: true }));
+	flushSync();
+	await tick();
+	expect(target.querySelector(".ctl").getAttribute("data-state")).toBe("closed");
+	done();
+});

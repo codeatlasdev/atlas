@@ -18,7 +18,7 @@ class Computers {
 	/**
 	 * The one "Add project" dialog: where the project is (not said: it asks), and the project it is a copy of.
 	 */
-	addThere = $state<{ computer?: string; from: string | undefined } | null>(null);
+	addThere = $state<{ computer?: string; from: string | undefined; clone?: boolean } | null>(null);
 
 	/** The others: with none there is nothing to say about where things are. */
 	get several() {

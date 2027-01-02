@@ -1,3 +1,5 @@
+import { cover } from "#lib/shell/cover.ts";
+
 /**
  * Svelte action for a full-window modal layer rendered inside the app tree (the crew onboarding). Two things make the
  * app behind it truly behind it: the node moves to `<body>` (out of the stacking contexts of the shell, whose rail and
@@ -13,6 +15,7 @@
  */
 export function modalOverlay(node: HTMLElement) {
 	document.body.append(node);
+	const layer = cover(node);
 	const made: Element[] = [];
 	for (const el of Array.from(document.body.children)) {
 		if (el === node || el.hasAttribute("inert")) continue;
@@ -22,6 +25,7 @@ export function modalOverlay(node: HTMLElement) {
 	return {
 		destroy() {
 			for (const el of made) el.removeAttribute("inert");
+			layer.destroy();
 			node.remove();
 		},
 	};

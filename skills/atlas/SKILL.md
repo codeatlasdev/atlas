@@ -135,6 +135,8 @@ Other coding agents may be working on this computer: `atlas_agents` (or `atlas a
 
 ## Editing atlas.yaml
 
+A repository that is not on this computer yet: `atlas clone <url|owner/repo> [dir] --json` (`--dry-run` says where it would go and the clones already there; `--on <computer>` for another computer).
+
 No `atlas.yaml` yet: `atlas init --dry-run --json` shows the file Atlas would write and why it picked each service (monorepo packages, `go.work` modules, `.env.example` peers as `${api.url}`); `atlas init` writes it. Start from that instead of writing services by hand.
 
 1. Read the current file, change only what the task needs.

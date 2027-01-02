@@ -105,7 +105,7 @@
 				: `${zoomed ? m.chat_zoom_out() : m.chat_zoom_in()}: ${name}`}
 	aria-pressed={zoomed}
 	aria-current={current}
-	title={url ? name : words}
+	title={zoomed !== undefined && url ? undefined : url ? name : words}
 	disabled={still ? undefined : !onopen && !source.open}
 	onclick={still ? undefined : () => (onopen ? onopen() : source.open(picture))}
 	{@attach seen}

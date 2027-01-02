@@ -584,6 +584,19 @@ atlas init [--dry-run] [--json] [-d, --dir <DIR>]      # default .
 
 Writes a minimal `atlas.yaml` (`name:` from the directory plus detected services, or a commented example) and prints what it detected. Fails if `atlas.yaml` already exists. This is also how you **save** what `atlas dev` [detected](configuration.md#no-atlasyaml-detected-config) in a folder without one: the file is exactly the config that run used. The file starts with the [schema line](configuration.md#json-schema-editor-autocomplete). `--dry-run` prints the file instead of writing it (also when one exists, to compare); `--json` prints `{file, written, yaml, detection}`, where each detected service carries its `dir`, `port` (`null` = `port: auto`), wired `env` and the `reason` it was picked (`apps/web/package.json script dev (vite)`).
 
+## `atlas clone`
+
+```bash
+atlas clone acme/shop                                  # owner/repo of GitHub, into ./shop
+atlas clone git@github.com:acme/shop.git ~/code/shop   # any git URL, into the folder named
+atlas clone acme/shop --on studio                      # on another computer of yours (`atlas machine ls`)
+atlas clone acme/shop --dry-run --json                 # where it would go and the clones already there
+```
+
+Clones with your own git credentials (SSH key, agent or credential helper) and never asks in the terminal; a URL that carries a password or a token is refused. Then it adds the folder to the app's projects. When a clone of the same repository is already there, it says where and does nothing (`--again` clones another). A destination with files in it is never touched. Ctrl-C cancels and removes only what the clone made.
+
+`--json` prints one document: `{"ok":true,"path","url","project"}`, or `{"ok":false,"code","message","next"}` with `code` one of `clone.bad_source`, `clone.secret_in_url`, `clone.exists`, `clone.already_cloned`, `clone.auth`, `clone.host_key`, `clone.not_found`, `clone.network`, `clone.disk`, `clone.denied`, `clone.bad_folder`, `clone.no_git`, `clone.too_old`, `clone.cancelled` or `clone.failed`. Exit 0 done, 1 refused or failed, 130 interrupted.
+
 ## `atlas config`
 
 ```text

@@ -128,6 +128,29 @@ impl Entry {
     }
 }
 
+/// Keep the checkout at `root` on `host` (`None` = this machine) once, and say its id and whether it is new.
+pub fn add(entries: &mut Vec<Entry>, host: Option<&str>, root: &str) -> (String, bool) {
+    let root = root.trim_end_matches('/');
+    let id = id_for_host(host, Path::new(root));
+    if entries.iter().any(|e| e.id == id) {
+        return (id, false);
+    }
+    entries.push(Entry {
+        id: id.clone(),
+        root: root.to_string(),
+        pinned: false,
+        added: atlas_core::time::utc_rfc3339_now(),
+        parent: None,
+        port_offset: 0,
+        branch: None,
+        host: host.map(str::to_string),
+        identity: None,
+        project: false,
+        order: None,
+    });
+    (id, true)
+}
+
 /// Id of a checkout on `host` (`None` = local; local ids are unchanged).
 pub fn id_for_host(host: Option<&str>, root: &Path) -> String {
     match host {

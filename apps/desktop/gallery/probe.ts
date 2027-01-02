@@ -242,6 +242,26 @@ export function recordFrames(root: HTMLElement, max = 600) {
  * A corner card with a strip nothing is in: a row of it (title and close, body, actions) that ends further from the
  * card's right edge than the card's own padding. The close button takes its corner, never a column (#1525).
  */
+/** A dialog's footer whose buttons broke their label in two lines, or are not of one height. */
+export function wrappedActions(): { selector: string; source: string; detail: string }[] {
+	return [...document.querySelectorAll<HTMLElement>("[data-ca-actions]")].filter(visible).flatMap((bar) => {
+		const buttons = [...bar.querySelectorAll<HTMLElement>(":scope > .ca-btn")];
+		const found = buttons.flatMap((b) => {
+			const label = b.querySelector<HTMLElement>(".ca-btn__label") ?? b;
+			const range = document.createRange();
+			range.selectNodeContents(label);
+			const lines = new Set([...range.getClientRects()].map((r) => Math.round((r.top + r.bottom) / 16)));
+			const tall = label.offsetHeight > 1.7 * parseFloat(getComputedStyle(label).fontSize) && lines.size > 1;
+			return tall ? [{ b, detail: `"${b.textContent!.trim()}" is broken into two lines` }] : [];
+		});
+		const heights = buttons.map((b) => b.offsetHeight);
+		const tallest = Math.max(...heights);
+		if (tallest - Math.min(...heights) > 1)
+			found.push({ b: buttons[heights.indexOf(tallest)]!, detail: `the footer's buttons are ${heights.join(", ")}px tall` });
+		return found.map(({ b, detail }) => ({ selector: describe(b).selector, source: source(b), detail }));
+	});
+}
+
 export function cardStrips(): { selector: string; source: string; detail: string }[] {
 	return [...document.querySelectorAll<HTMLElement>("[data-corner-card] .notice")].flatMap((notice) => {
 		const pad = parseFloat(getComputedStyle(notice).paddingRight);

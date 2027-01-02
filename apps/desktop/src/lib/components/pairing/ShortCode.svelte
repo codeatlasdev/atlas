@@ -1,6 +1,7 @@
 <!-- A short code to read aloud or copy: the code itself is the button, with the time it has left beside it and, when it
      ends, one button for a new one. -->
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import { Check, Copy } from "@lucide/svelte";
 	import { Button, toast } from "@codeatlasdev/ui";
 	import { useNow } from "#lib/clock.svelte.ts";
@@ -42,7 +43,7 @@
 		try {
 			await navigator.clipboard.writeText(code);
 			copied = true;
-			toast.success(m.crew_invite_code_copied());
+			said(m.crew_invite_code_copied());
 		} catch (e) {
 			toast.error(String(e));
 		}

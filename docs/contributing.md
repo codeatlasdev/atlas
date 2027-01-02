@@ -296,6 +296,10 @@ export default scene({
 
 It does not replace the real app: native menus, the GPU terminal, the embedded browser, keyboard tables and WKWebView's own behaviour are out of its reach, and a rule finds nothing on a screen that has no scene.
 
+## Answering an action
+
+Feedback of an action on a thing appears at that thing: `said(words)` (`apps/desktop/src/lib/shell/said.ts`) puts "Copied" with a check by the control that was pressed. A corner card (`toast`, `marked`) is only for what has no place on screen or can be undone. A full-window cover that is not a kit dialog uses `cover` (`lib/shell/cover.ts`), so notices raised while it is up are shown in it. A dialog footer has one filled button; what loses work is quiet (`variant="ghost" tone="danger"`).
+
 ## Code layout
 
 See [Architecture](architecture.md) for the crates and how the processes talk to each other. Where things go:

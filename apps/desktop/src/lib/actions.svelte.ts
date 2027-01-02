@@ -1,4 +1,4 @@
-import { marked } from "#lib/shell/notice.svelte.ts";
+import { said } from "#lib/shell/said.ts";
 import { ws } from "#lib/stores/workspace.svelte.ts";
 import { openPreview } from "#lib/stores/browser.svelte.ts";
 import { toast } from "@codeatlasdev/ui";
@@ -30,7 +30,7 @@ export async function openService(svc: Pick<ServiceDef, "name" | "target">) {
 		await store.run("url", () => (w ? openPreview(w.id, t.url) : api.openUrl(t.url)));
 	} else {
 		await navigator.clipboard.writeText(t.url);
-		marked("copied").success(m.shell_toasts_copied_url({ url: t.url }));
+		said(m.shell_toasts_copied_url({ url: t.url }));
 	}
 }
 

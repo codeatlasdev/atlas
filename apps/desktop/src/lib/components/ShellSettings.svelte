@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import { onMount } from "svelte";
 	import { useHold } from "#lib/settings/hold.ts";
 	import { Alert, Button, Select, Spinner, toast, TextField } from "@codeatlasdev/ui";
@@ -43,7 +44,7 @@
 			info = await api.shellSet(shell);
 			if (info.probe?.error)
 				toast.error(m.settings_terminal_shell_could_not_start_toast({ shell: info.probe.shell }));
-			else toast.success(m.settings_terminal_shell_reloaded());
+			else said(m.settings_terminal_shell_reloaded(), "saved");
 		} catch (e) {
 			toast.error(errText(e));
 		} finally {

@@ -8,6 +8,13 @@ export default scene({
 		...computerBackend,
 		settings_get: { sshHosts: [{ alias: "deploy@a-host-saved-before-with-a-long-name" }] },
 		ssh_status: {},
+		// "Clone a repository" leads to its step.
+		host_call: ({ cmd }: { cmd: string }) =>
+			cmd === "info"
+				? { caps: ["clone"] }
+				: cmd === "clone_plan"
+					? { parent: "/Users/ana/Projects" }
+					: { state: "no_gh", repos: [] },
 	},
 	setup: async () => {
 		await loadComputers();

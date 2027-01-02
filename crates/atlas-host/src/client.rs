@@ -123,6 +123,9 @@ const LONG_CALL_DEADLINE: Duration = Duration::from_secs(3600);
 /// the list exists so the test can tell "decided" from "forgotten").
 #[cfg(test)]
 const QUICK: &[&str] = &[
+    // Memory only: a clone's progress and its stop.
+    "clone_cancel",
+    "clone_status",
     // One record written; registering hostd to start at login runs on its own, after the reply.
     "crew_host_start",
     // The switch that holds agents' messages: memory and one small write.
@@ -334,6 +337,10 @@ const QUICK: &[&str] = &[
 /// hugged (they multiply, and drift): [`LONG_CALL_DEADLINE`] only caps a call, and the liveness probe (below) is what
 /// notices a wedged daemon. The note says why a command is not [`QUICK`].
 const LONG: &[&str] = &[
+    // A clone: `gh` over the network, and the folders beside the destination.
+    "clone_plan",
+    "clone_repos",
+    "clone_start",
     // The agent directory reads every terminal's program and the recent chats' records; a message may also be typed
     // into a terminal or become a crewmate's task. None waits for the answer: `atlas agent ask --wait` polls.
     "agents",

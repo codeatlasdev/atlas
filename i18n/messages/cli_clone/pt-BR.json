@@ -1,0 +1,9 @@
+{
+	"cli_clone_about": "Clonar um repositório git, aqui ou em outro computador seu, e adicionar",
+	"cli_clone_arg_again": "Clonar mesmo que já exista um clone do mesmo repositório",
+	"cli_clone_arg_dir": "A pasta a criar (padrão: o nome do repositório, aqui)",
+	"cli_clone_arg_dry_run": "Dizer o que faria e não mudar nada",
+	"cli_clone_arg_json": "Imprimir um documento JSON",
+	"cli_clone_arg_on": "Executar em outro computador seu (`atlas machine ls`)",
+	"cli_clone_arg_source": "Uma URL git (https, ssh, git@host:caminho), dono/repo do GitHub ou uma pasta com um repositório"
+}

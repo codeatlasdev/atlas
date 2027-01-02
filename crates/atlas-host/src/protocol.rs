@@ -131,6 +131,7 @@ pub fn caps(crew_host: bool) -> Vec<&'static str> {
         PUSH_CHAT, // The `chat_*` commands and pushes (`crate::chat`).
         crate::mail::CAP,
         crate::folders::CAP,
+        crate::clone::CAP,
         crate::channels::CAP,
     ];
     #[cfg(unix)]
@@ -2402,6 +2403,9 @@ pub enum HostCmd {
     /// The `project_folder_*` commands (cap `folders`), declared in [`crate::folders`] and read like the chat's.
     #[serde(skip_deserializing)]
     Folder(crate::folders::Cmd),
+    /// The `clone_*` commands (cap `clone`), declared in [`crate::clone`] and read like the chat's.
+    #[serde(skip_deserializing)]
+    Clone(crate::clone::Cmd),
     /// The `channel_*` commands (cap `channels`), declared in [`crate::channels`] and read like the chat's.
     #[serde(skip_deserializing)]
     Channel(crate::channels::Cmd),
@@ -2566,6 +2570,20 @@ pub const REPLY_CODES: &[&str] = &[
     crate::channels::LIMIT,
     crate::channels::STORE,
     crate::channels::FORBIDDEN,
+    crate::clone::BAD_SOURCE,
+    crate::clone::SECRET_IN_URL,
+    crate::clone::BAD_FOLDER,
+    crate::clone::EXISTS,
+    crate::clone::AUTH,
+    crate::clone::HOST_KEY,
+    crate::clone::NOT_FOUND,
+    crate::clone::NETWORK,
+    crate::clone::DISK,
+    crate::clone::DENIED,
+    crate::clone::NO_GIT,
+    crate::clone::FAILED,
+    crate::clone::FORBIDDEN,
+    crate::clone::UNKNOWN_JOB,
     FS_NOT_FOUND,
     FS_IO,
     EXEC_SPAWN_FAILED,

@@ -1,0 +1,26 @@
+{
+  "pt-BR": {
+    "cmd_clone_already": "da413eff24c1",
+    "cmd_clone_auth": "20c81ee5bbd1",
+    "cmd_clone_bad_folder": "a9c47206399e",
+    "cmd_clone_bad_source": "ef0d3b7a7cd3",
+    "cmd_clone_cancelled": "85e17fb418e0",
+    "cmd_clone_denied": "25ae3b9379f4",
+    "cmd_clone_disk": "0b463bd3920f",
+    "cmd_clone_done": "5535f3a05f6e",
+    "cmd_clone_exists": "596dcbc0830c",
+    "cmd_clone_failed": "154d5c497d91",
+    "cmd_clone_host_key": "1d85fd0fba4a",
+    "cmd_clone_network": "b3a639ce210e",
+    "cmd_clone_no_git": "7cb934a282a5",
+    "cmd_clone_not_found": "0990960246b9",
+    "cmd_clone_phase_checkout": "a877228d81fe",
+    "cmd_clone_phase_connect": "c461411bac27",
+    "cmd_clone_phase_prepare": "e57fbd0fcffb",
+    "cmd_clone_phase_receive": "a4109a341fc3",
+    "cmd_clone_phase_resolve": "42330d05e99d",
+    "cmd_clone_secret_in_url": "ac19768d5f48",
+    "cmd_clone_too_old": "94cc0674ce6d",
+    "cmd_clone_would": "4f0460ae81e4"
+  }
+}

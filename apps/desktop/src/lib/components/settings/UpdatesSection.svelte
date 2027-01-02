@@ -1,5 +1,6 @@
 <script lang="ts">
 	/** Settings ▸ General ▸ Updates: release status, CLI/app versions, dev link, install progress. */
+	import { said } from "#lib/shell/said.ts";
 	import { Alert, Button, Kbd, Spinner, Switch } from "@codeatlasdev/ui";
 	import {
 		AppWindow,
@@ -16,7 +17,6 @@
 		Terminal,
 		Unlink,
 	} from "@lucide/svelte";
-	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { api } from "#lib/api.ts";
 	import { tilde } from "#lib/format.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
@@ -87,7 +87,7 @@
 
 	async function copy(text: string) {
 		await navigator.clipboard.writeText(text);
-		marked("copied").success(m.viewers_files_copy_copied());
+		said(m.viewers_files_copy_copied());
 	}
 </script>
 

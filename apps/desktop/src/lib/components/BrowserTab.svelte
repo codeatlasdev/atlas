@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import { onMount } from "svelte";
 	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { kbd } from "#lib/keys.ts";
@@ -180,7 +181,7 @@
 			if (!sent) return;
 		} else if (!(await agents.launch(tab.worktreeId, agents.defaultAgent, { prompt: text }))) return;
 		grabbed = null;
-		marked("sent").success(m.workbench_browser_sent_to_agent());
+		said(m.workbench_browser_sent_to_agent(), "sent");
 	}
 
 	function onkeydown(e: KeyboardEvent) {

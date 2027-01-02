@@ -5,6 +5,7 @@
   gave (the page freezes it and says why once).
 -->
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import { untrack } from "svelte";
 	import { Alert, Button, Dialog, EmptyState, Skeleton, toast } from "@codeatlasdev/ui";
 	import { UserPlus } from "@lucide/svelte";
@@ -205,7 +206,7 @@
 		if ("error" in r) return fail(r.error);
 		try {
 			await navigator.clipboard.writeText(r.link);
-			marked("copied").success(m.crew_people_invite_copied());
+			said(m.crew_people_invite_copied());
 		} catch {
 			// The clipboard is closed to this window: show the link so it can still be copied by hand.
 			toast.error(m.crew_people_invite_copy_failed({ link: r.link }));

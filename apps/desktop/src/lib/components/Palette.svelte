@@ -24,6 +24,7 @@
 </script>
 
 <script lang="ts">
+	import { cover } from "#lib/shell/cover.ts";
 	import PathText from "./PathText.svelte";
 	import Contain from "#lib/errors/Contain.svelte";
 	import { kbd, primaryKey } from "#lib/keys.ts";
@@ -113,7 +114,7 @@
 <Contain where="Palette" file={placeholder} variant="overlay" identity={open} close={() => (open = false)}>
 	{#if open}
 		<div class="backdrop" data-native-cover role="presentation" onclick={() => (open = false)}></div>
-		<div class="palette" data-native-cover role="dialog" aria-label={hint}>
+		<div class="palette" use:cover data-native-cover role="dialog" aria-label={hint}>
 			<input bind:this={input} bind:value={query} placeholder={hint} {onkeydown} oninput={() => (sel = 0)} />
 			<div class="list" bind:this={list}>
 				{#each results as it, i (it.group + it.id)}

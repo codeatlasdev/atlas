@@ -10,6 +10,7 @@
  * render every code of the fixtures those crates write. `m.key` stays static (a switch, never `m[code]`) so messages
  * tree-shake.
  */
+import { cloneError } from "#lib/computers/cloneWords.ts";
 import type { Wire } from "#lib/hostText.ts";
 import { dateTime } from "#lib/i18n/fmt.ts";
 import { appLocale } from "#lib/i18n/locale.svelte.ts";
@@ -190,9 +191,17 @@ function renderInvite(code: string, s: (k: string) => string | undefined): strin
 	}
 }
 
+/** A `clone.*` refusal of hostd. */
+function renderClone(code: string, s: (k: string) => string | undefined): string | undefined {
+	if (code === "clone.forbidden") return m.clone_error_forbidden();
+	if (code === "clone.unknown_job") return m.clone_error_unknown_job();
+	return cloneError(code, s("path") ?? "", s("detail") ?? "");
+}
+
 /** The catalog text of `code`, or `undefined` when the code is unknown or an argument it needs is missing. */
 export function render(code: string, args: Record<string, unknown> = {}): string | undefined {
 	const s = (k: string) => str(args[k]);
+	if (code.startsWith("clone.")) return renderClone(code, s);
 	switch (code) {
 		case "hostd.older": {
 			const version = s("version");

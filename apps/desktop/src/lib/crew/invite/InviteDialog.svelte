@@ -136,18 +136,8 @@
 
 {#snippet copies(c: Created)}
 	<div class="copy">
-		<CopyButton
-			variant="filled"
-			label={m.crew_invite_copy_message()}
-			value={form.message}
-			toast={m.crew_invite_message_copied()}
-		/>
-		<CopyButton
-			variant="outlined"
-			label={m.crew_invite_copy_link()}
-			value={c.link}
-			toast={m.crew_invite_link_copied()}
-		/>
+		<CopyButton variant="filled" label={m.crew_invite_copy_message()} value={form.message} />
+		<CopyButton variant="outlined" label={m.crew_invite_copy_link()} value={c.link} />
 	</div>
 {/snippet}
 
@@ -192,24 +182,12 @@
 						{@render facts(c)}
 						<div class="code-line">
 							<span class="code ca-selectable" aria-label={m.crew_invite_code_label()}>{c.code}</span>
-							<CopyButton
-								size="sm"
-								variant="ghost"
-								label={m.crew_invite_copy_code()}
-								value={c.code}
-								toast={m.crew_invite_code_copied()}
-							/>
+							<CopyButton size="sm" variant="ghost" label={m.crew_invite_copy_code()} value={c.code} />
 						</div>
 						<div class="code-line id-line">
 							<span class="id-label">{m.crew_invite_server_id_label()}</span>
 							<span class="id ca-selectable">{c.node}</span>
-							<CopyButton
-								size="sm"
-								variant="ghost"
-								label={m.crew_invite_copy_server_id()}
-								value={c.node}
-								toast={m.crew_invite_server_id_copied()}
-							/>
+							<CopyButton size="sm" variant="ghost" label={m.crew_invite_copy_server_id()} value={c.node} />
 						</div>
 						<p class="hint">{m.crew_invite_code_hint()}</p>
 					</div>

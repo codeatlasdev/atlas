@@ -4,7 +4,16 @@
 -->
 <script lang="ts">
 	import { Button, Dialog, Spinner, TextField } from "@codeatlasdev/ui";
-	import { ChevronRight, ChevronUp, Folder, FolderGit2, Laptop, Monitor, Terminal } from "@lucide/svelte";
+	import {
+		ChevronRight,
+		ChevronUp,
+		Folder,
+		FolderGit2,
+		GitBranch,
+		Laptop,
+		Monitor,
+		Terminal,
+	} from "@lucide/svelte";
 	import { invoke } from "@tauri-apps/api/core";
 	import type { ProjectView } from "#lib/api.ts";
 	import { errText } from "#lib/api.ts";
@@ -13,6 +22,8 @@
 	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { choose, confirmSame } from "./actions.ts";
+	import { clone } from "./clone.svelte.ts";
+	import CloneProject from "./CloneProject.svelte";
 	import { computers } from "./computers.svelte.ts";
 	import { choiceKey, sameKey } from "./runOn.ts";
 	import { ssh } from "./sshHosts.svelte.ts";
@@ -27,7 +38,22 @@
 	const target = $derived(computers.list.find((c) => c.id === computer));
 	const others = $derived(computers.list.filter((c) => !c.here));
 	const hosts = $derived(ssh.saved.filter((a) => !computers.list.some((c) => c.ssh === a)));
-	const asking = $derived(!computer && !host);
+	/** Cloning was chosen, asked for from outside, or one is running. */
+	let cloneChosen = $state(false);
+	let cloneReady = $state(false);
+	let cloneBusy = $state(false);
+	let cloneOffered = $state(false);
+	const cloning = $derived(cloneChosen || !!asked?.clone || (!!clone.job && !asked?.computer));
+	const asking = $derived(!computer && !host && !cloning);
+	const places = $derived([
+		{ place: {}, name: m.computers_this_one() },
+		...others.map((c) => ({
+			place: { computer: c.id },
+			name: c.name,
+			off: shownLink(c, Date.now()) !== "live",
+		})),
+		...hosts.map((h) => ({ place: { host: h }, name: h })),
+	]);
 
 	let path = $state<string>();
 	let entries = $state<Entry[] | null>(null);
@@ -51,6 +77,8 @@
 
 	function back() {
 		picked = {};
+		cloneChosen = false;
+		if (computers.addThere?.clone) computers.addThere = { from: computers.addThere.from };
 		path = undefined;
 		failed = "";
 	}
@@ -119,16 +147,30 @@
 	onOpenChange={(o) => !o && close()}
 	title={asking
 		? m.sidebar_projects_add_title()
-		: m.computers_add_there_title({ name: host ?? target?.name ?? "" })}
+		: cloning
+			? m.clone_title()
+			: m.computers_add_there_title({ name: host ?? target?.name ?? "" })}
 	description={asking
-		? m.computers_add_where_description()
-		: host
-			? m.settings_agents_ssh_remote_project_description()
-			: m.computers_add_there_description()}
+		? m.clone_or_open()
+		: cloning
+			? m.clone_description()
+			: host
+				? m.settings_agents_ssh_remote_project_description()
+				: m.computers_add_there_description()}
 	size="md"
+	placement={cloning ? "top" : "center"}
 >
-	{#if asking}
+	{#if cloning}
+		<CloneProject
+			{places}
+			onclose={close}
+			bind:ready={cloneReady}
+			bind:busy={cloneBusy}
+			bind:offered={cloneOffered}
+		/>
+	{:else if asking}
 		<ul>
+			{@render place(m.clone_title(), GitBranch, () => (cloneChosen = true))}
 			{@render place(m.computers_this_one(), Laptop, () => void here())}
 			{#each others as c (c.id)}
 				{@render place(
@@ -188,10 +230,19 @@
 		{/if}
 	{/if}
 	{#snippet actions()}
-		{#if !asking && !asked?.computer}
+		{#if !asking && !asked?.computer && !clone.job}
 			<Button variant="ghost" onclick={back}>{m.common_action_back()}</Button>
 		{/if}
-		<Button variant="ghost" onclick={close}>{m.common_action_cancel()}</Button>
+		{#if !cloning}
+			<Button variant="ghost" onclick={close}>{m.common_action_cancel()}</Button>
+		{:else if clone.job}
+			<Button variant="ghost" tone="danger" onclick={() => void clone.cancel()}>{m.clone_cancel()}</Button>
+		{/if}
+		{#if cloning && !clone.job && !cloneOffered}
+			<Button type="submit" form="clone-repository" disabled={!cloneReady} loading={cloneBusy}>
+				{m.clone_start()}
+			</Button>
+		{/if}
 		{#if host}
 			<Button type="submit" form="add-on-host" disabled={adding || !typed.trim()}>
 				{m.settings_agents_ssh_add_project()}

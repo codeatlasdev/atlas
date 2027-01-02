@@ -3,6 +3,7 @@
 	the next screen is the message box. The first run has it over the whole window; a window with no project, in its pane.
 -->
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import { onMount } from "svelte";
 	import { Button, Checkbox, Spinner, toast } from "@codeatlasdev/ui";
 	import { ArrowRight, Check, Copy, FolderOpen, Search } from "@lucide/svelte";
@@ -55,7 +56,7 @@
 
 	async function copy(id: string) {
 		await navigator.clipboard.writeText(builtinAgent(id)?.install ?? "");
-		toast.success(m.onboarding_agent_copied());
+		said(m.onboarding_agent_copied());
 	}
 </script>
 

@@ -26,6 +26,7 @@ pub const MIGRATED: &[&[&str]] = &[
     &["agent"],
     &["channel"],
     &["folder"],
+    &["clone"],
 ];
 
 fn migrated(path: &[String]) -> bool {

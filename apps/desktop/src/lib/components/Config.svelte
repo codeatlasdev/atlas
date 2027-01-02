@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { marked } from "#lib/shell/notice.svelte.ts";
+	import { said } from "#lib/shell/said.ts";
 	import { api as hostApi } from "#lib/api.ts";
 	import { docs, type OpenDoc } from "#lib/editor/docs.svelte.ts";
 	import { startQuitGuard } from "#lib/editor/quitGuard.svelte.ts";
@@ -204,7 +204,7 @@
 		doc.disk = doc.text;
 		externalChange = false;
 		savedOnce = true;
-		marked("saved").success(m.settings_general_config_saved());
+		said(m.settings_general_config_saved(), "saved");
 		store.loadConfig(project.id);
 	}
 

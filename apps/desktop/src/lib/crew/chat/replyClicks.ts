@@ -4,8 +4,8 @@
  * since the text is HTML the renderer made (`renderReply`). Nothing here trusts the text: a link the renderer let through is
  * http(s) or mailto, and the app's `open_url` accepts no other.
  */
+import { said } from "#lib/shell/said.ts";
 import { toast } from "@codeatlasdev/ui";
-import { marked } from "#lib/shell/notice.svelte.ts";
 import { api, errText } from "#lib/api.ts";
 import { m } from "#lib/i18n/m.ts";
 import { tableCopy, writeClipboard } from "#lib/chat/copy.ts";
@@ -34,9 +34,7 @@ function onclick(e: MouseEvent): void {
 		: { plain: copy.closest(".code-block")!.querySelector("code")?.textContent ?? "" };
 	writeClipboard(what)
 		.then(() =>
-			marked("copied").success(
-				copy.classList.contains("table-copy") ? m.chat_answer_copied() : m.crew_chat_code_copied(),
-			),
+			said(copy.classList.contains("table-copy") ? m.chat_answer_copied() : m.crew_chat_code_copied()),
 		)
 		.catch((err) => toast.error(errText(err)));
 }

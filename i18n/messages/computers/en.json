@@ -17,7 +17,6 @@
 	"computers_add_way_code_name": "Code",
 	"computers_add_way_ssh": "needs nothing carried by hand: Atlas installs itself there over SSH.",
 	"computers_add_where_away": "Not connected",
-	"computers_add_where_description": "Where is the project?",
 	"computers_added": "{name} was added",
 	"computers_agents_idle": [
 		{

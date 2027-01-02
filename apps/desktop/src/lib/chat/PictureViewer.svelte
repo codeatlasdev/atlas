@@ -4,6 +4,7 @@
 	and the thread has not moved.
 -->
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import {
 		Check,
 		ChevronLeft,
@@ -159,7 +160,7 @@
 		try {
 			await copyPicture(source.read(current));
 			copied = current.hash;
-			marked("copied").success(m.chat_picture_copied());
+			said(m.chat_picture_copied());
 		} catch {
 			toast.error(m.viewers_files_image_viewer_copy_failed());
 		}

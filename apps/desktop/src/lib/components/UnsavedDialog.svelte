@@ -15,7 +15,8 @@
 >
 	{#snippet actions()}
 		<Button variant="ghost" onclick={() => onanswer("cancel")}>{m.common_action_cancel()}</Button>
-		<Button variant="destructive" onclick={() => onanswer("discard")}>
+		<!-- One loud button, the safe one: what loses work is quiet. -->
+		<Button variant="ghost" tone="danger" onclick={() => onanswer("discard")}>
 			{m.shell_commands_discard_changes()}
 		</Button>
 		<Button onclick={() => onanswer("keep")}>{m.workbench_loose_editor_keep_my_version()}</Button>

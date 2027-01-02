@@ -794,6 +794,17 @@ textarea {
 .ca-dialog {
 	--ca-space-5: 16px;
 }
+/* A footer's label never breaks in two: the buttons keep one height, and those that do not fit the line go to the next.
+   The kit stacks them itself when it measures the panel at rest, but not while it is scaling in (kit need). */
+[data-ca-actions] {
+	flex-wrap: wrap;
+}
+[data-ca-actions] .ca-btn {
+	flex-shrink: 0;
+}
+[data-ca-actions] .ca-btn__label {
+	white-space: nowrap;
+}
 .ca-setting-item {
 	padding-block: var(--ca-space-2);
 	min-height: 40px;
@@ -899,5 +910,39 @@ html {
 		animation: none;
 		width: 100%;
 		opacity: 0.5;
+	}
+}
+
+/* The words by a control that just did something (`lib/shell/said.ts`). In the top layer, so no clipping reaches it. */
+.atlas-said {
+	position: fixed;
+	inset: auto;
+	z-index: 1600;
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	margin: 0;
+	padding: 5px 9px;
+	max-width: min(280px, calc(100vw - 12px));
+	border: 0.5px solid var(--ca-outline-subtle);
+	border-radius: var(--ca-radius-sm);
+	background: var(--ca-surface-raised);
+	box-shadow: var(--ca-shadow-md);
+	color: var(--ca-text-primary);
+	font-size: 12px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	pointer-events: none;
+	animation: atlas-said-in 140ms var(--ease) both;
+}
+.atlas-said span {
+	color: var(--ca-semantic-success);
+	font-weight: 700;
+}
+@keyframes atlas-said-in {
+	from {
+		transform: translateY(3px);
+		opacity: 0;
 	}
 }

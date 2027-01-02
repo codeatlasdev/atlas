@@ -249,6 +249,7 @@ async fn reply_errors_json_contract() {
     chats.push(crate::mail::sample());
     chats.extend(crate::channels::samples());
     chats.extend(crate::computers::samples());
+    chats.extend(crate::clone::samples());
     chats.extend(crate::care::samples());
     chats.push(Coded::new(
         UPDATING,

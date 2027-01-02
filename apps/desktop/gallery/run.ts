@@ -47,6 +47,7 @@ export interface Finding {
 		| "dead-control"
 		| "empty"
 		| "empty-strip"
+		| "wrapped-action"
 		| "moved"
 		| "moved-by-notice"
 		| "answer-start"
@@ -222,6 +223,8 @@ class Run {
 		if (!(await this.healthy("on load"))) return;
 		for (const f of await this.page.evaluate(() => window.__gallery.cardStrips()))
 			await this.add("empty-strip", f.selector, f.source, f.detail);
+		for (const f of await this.page.evaluate(() => window.__gallery.wrappedActions()))
+			await this.add("wrapped-action", f.selector, f.source, f.detail);
 		await this.translated();
 		await this.wayOut();
 		if (this.state === "never") return;

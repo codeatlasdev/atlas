@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import { usePoll } from "#lib/clock.svelte.ts";
 	import { onMount, tick, untrack } from "svelte";
 	import { kbd, primaryKey } from "#lib/keys.ts";
@@ -264,7 +265,7 @@
 				// Words typed while git was at work are the next message, not this one.
 				if (commitMessages.draft(id).message === sent)
 					commitMessages.write(id, { message: "", instruction: "" });
-				toast.success(amend ? m.git_commit_amended() : m.git_commit_committed());
+				said(amend ? m.git_commit_amended() : m.git_commit_committed(), "saved");
 			} else if (failure && isIdentityError(failure)) {
 				failure = null;
 				failureOf = null;

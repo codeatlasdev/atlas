@@ -168,6 +168,12 @@
 					run: () => void addProject(),
 				},
 				{
+					id: "atlas::CloneRepository",
+					on: IDE,
+					label: () => m.clone_title(),
+					run: () => void addProject({ clone: true }),
+				},
+				{
 					id: "atlas::RemoveProject",
 					on: IDE,
 					label: () => m.sidebar_command_remove_project(),

@@ -21,6 +21,7 @@ pub mod channels;
 pub mod chat;
 pub mod client;
 mod client_name;
+mod clone;
 pub mod close;
 pub mod computers;
 pub mod crew;

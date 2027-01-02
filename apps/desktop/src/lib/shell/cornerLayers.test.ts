@@ -155,3 +155,23 @@ test("the screen that owns an open dialog goes away: its cards are back on the p
 	await settle();
 	expect(layer("orphan")).toBe("page");
 });
+
+// "Imagem copiada" floated at the edge of the full-screen viewer, and a toast raised under the command palette was
+// hidden by it (#1541): a full-window cover that is not a dialog is a layer too.
+test("a notice raised while a cover is open is born in it, and comes back to the page when it closes", async () => {
+	const { cover } = await import("./cover.ts");
+	const { followModals } = await import("./cornerLayers.ts");
+	const { corner } = await import("./corner.svelte.ts");
+	const stop = followModals();
+	const node = document.body.appendChild(document.createElement("div"));
+	const covering = cover(node);
+	await Promise.resolve();
+	const release = corner.claim("in-cover", "toast");
+	expect(corner.layerOf("in-cover")).toBe(node);
+	covering.destroy();
+	await Promise.resolve();
+	expect(corner.layerOf("in-cover")).toBeNull();
+	release();
+	stop();
+	node.remove();
+});

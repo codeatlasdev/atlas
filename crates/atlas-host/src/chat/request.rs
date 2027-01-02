@@ -43,6 +43,9 @@ fn apart(raw: &Value) -> Option<serde_json::Result<Request>> {
     if name.starts_with("project_folder_") {
         return Some(read(raw, HostCmd::Folder));
     }
+    if name.starts_with("clone_") {
+        return Some(read(raw, HostCmd::Clone));
+    }
     (name.starts_with("computer_") || name == "folder_list").then(|| read(raw, HostCmd::Computer))
 }
 

@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "d93eeb9c0804f46c8e6341f7e7075a2eff4e3f23"
+source_sha: "ef4837057d318c6cb4ab8ad1436e3df91782545c"
 translation: machine
 ---
 
@@ -296,6 +296,10 @@ export default scene({
 - `bunx vite --config gallery/vite.config.ts` serve as cenas em `/gallery/` para olhar uma no navegador.
 
 Ela não substitui o app real: menus nativos, o terminal por GPU, o navegador embutido, as tabelas de teclado e o comportamento próprio do WKWebView estão fora do seu alcance, e nenhuma regra acha nada numa tela sem cena.
+
+## Responder a uma ação
+
+O retorno de uma ação sobre uma coisa aparece nessa coisa: `said(texto)` (`apps/desktop/src/lib/shell/said.ts`) mostra "Copiado" com um check junto do controle pressionado. Um cartão de canto (`toast`, `marked`) é só para o que não tem lugar na tela ou pode ser desfeito. Uma cobertura de janela inteira que não é um diálogo do kit usa `cover` (`lib/shell/cover.ts`), para que os avisos surgidos com ela apareçam dentro dela. O rodapé de um diálogo tem um botão preenchido; o que perde trabalho é discreto (`variant="ghost" tone="danger"`).
 
 ## Estrutura do código
 

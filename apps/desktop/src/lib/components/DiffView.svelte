@@ -1,8 +1,8 @@
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import { untrack } from "svelte";
 	import { Checkbox, DropdownMenu, DropdownMenuItem, Select } from "@codeatlasdev/ui";
 	import { Plus, Minus, Send, RefreshCw } from "@lucide/svelte";
-	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { git, errText, type FileDiff, type DiffHunk } from "#lib/api.ts";
 	import { hunkPatch, reviewPrompt } from "#lib/review.ts";
 	import { uid, ws, type DiffComment } from "#lib/stores/workspace.svelte.ts";
@@ -187,7 +187,7 @@
 		ws.doc.diffComments[worktreeId] = comments.map((c) =>
 			notes.some((n) => n.id === c.id) ? { ...c, sent: true } : c,
 		);
-		marked("sent").success(m.git_diff_view_sent_notes({ count: notes.length }));
+		said(m.git_diff_view_sent_notes({ count: notes.length }), "sent");
 	}
 
 	function jump(delta: 1 | -1) {

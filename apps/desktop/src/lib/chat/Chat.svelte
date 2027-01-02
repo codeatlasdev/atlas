@@ -3,9 +3,9 @@
 	header above, composer options and card actions.
 -->
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import { Paperclip } from "@lucide/svelte";
 	import { tick, untrack, type ComponentProps, type Snippet } from "svelte";
-	import { toast } from "@codeatlasdev/ui";
 	import { api } from "#lib/api.ts";
 	import { b64encode } from "#lib/b64.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -178,7 +178,7 @@
 			{ defaultPath: picture.name ?? `picture.${kind}` },
 			b64encode(new Uint8Array(bytes)),
 		);
-		if (path) toast.success(m.chat_picture_saved({ file: path.split(/[\\/]/).pop()! }));
+		if (path) said(m.chat_picture_saved({ file: path.split(/[\\/]/).pop()! }), "saved");
 	}
 
 	/** The number of an option, written and sent, answers that option; a question that takes several takes "1 3". */

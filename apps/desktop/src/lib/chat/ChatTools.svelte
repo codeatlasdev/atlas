@@ -3,13 +3,13 @@
 	or next message and quote what is selected. The keys work while the chat has the focus.
 -->
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import { tick, untrack } from "svelte";
 	import { ChevronDown, ChevronUp, TextQuote, X } from "@lucide/svelte";
 	import { toast } from "@codeatlasdev/ui";
 	import { errText } from "#lib/api.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { label, primaryKey, IS_MAC } from "#lib/keys.ts";
-	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { answerKeys } from "./answers.ts";
 	import { answerCopy, writeClipboard } from "./copy.ts";
 	import { findRows, quoted, rangesOf } from "./find.ts";
@@ -105,7 +105,7 @@
 		if (last?.kind !== "block" || last.block.kind !== "message") return;
 		const whole = turns.find((t) => t.input.id === last.turn)?.input.whole;
 		writeClipboard(answerCopy(whole ?? last.block.item.text)).then(
-			() => marked("copied").success(m.chat_answer_copied()),
+			() => said(m.chat_answer_copied()),
 			(err) => toast.error(errText(err)),
 		);
 	}

@@ -1,7 +1,7 @@
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import {
 		Button,
-		toast,
 		DropdownMenu,
 		DropdownMenuItem,
 		DropdownMenuLabel,
@@ -78,7 +78,7 @@
 	async function saveConfig(id: string) {
 		const saved = await store.run(`save:${id}`, () => api.saveConfig(id));
 		if (!saved) return;
-		toast.success(m.shell_project_header_saved_atlas_yaml());
+		said(m.shell_project_header_saved_atlas_yaml(), "saved");
 		await store.refresh();
 		void store.loadConfig(id);
 	}

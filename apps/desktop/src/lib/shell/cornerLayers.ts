@@ -7,37 +7,44 @@
 import { layers } from "@codeatlasdev/ui";
 import { untrack } from "svelte";
 import { columnFor } from "./cornerStack.ts";
+import { covers } from "./cover.ts";
 import { corner } from "./corner.svelte.ts";
 
-/** The dialog the person is working in. `blocks` is false only inside it, and it comes first in the page's order. */
-const topDialog = () =>
-	layers.modalOpen ? [...document.querySelectorAll("dialog")].find((d) => !layers.blocks(d)) : undefined;
+/**
+ * The layer the person is working in: a modal dialog of the kit, else the newest cover. `blocks` is false only inside
+ * the dialog on top, and it comes first in the page's order.
+ */
+const topLayer = (): HTMLElement | undefined =>
+	(layers.modalOpen ? [...document.querySelectorAll("dialog")].find((d) => !layers.blocks(d)) : undefined) ??
+	covers.at(-1);
 
-/** Run `gone` once `dialog` is no longer painted: removed, closed, or out of the top layer. */
-function whenGone(dialog: HTMLDialogElement, gone: () => void) {
-	const painted = () => dialog.isConnected && dialog.open && dialog.matches(":popover-open");
+/** Still a layer: a closed or inert dialog is not, a cover is while it is mounted. */
+const stillUp = (layer: HTMLElement) =>
+	layer instanceof HTMLDialogElement
+		? layer.isConnected && layer.open && !layer.inert
+		: covers.includes(layer);
+
+/** Run `gone` once `layer` is no longer painted: removed, closed, or out of the top layer. */
+function whenGone(layer: HTMLElement, gone: () => void) {
+	if (!(layer instanceof HTMLDialogElement)) return gone();
+	const painted = () => layer.isConnected && layer.open && layer.matches(":popover-open");
 	if (!painted()) return gone();
 	const watch = new MutationObserver(() => {
 		if (painted()) return;
 		watch.disconnect();
 		gone();
 	});
-	watch.observe(dialog, { attributes: true });
-	watch.observe(dialog.parentNode!, { childList: true });
+	watch.observe(layer, { attributes: true });
+	watch.observe(layer.parentNode!, { childList: true });
 }
-
 /** Svelte attachment of the corner: keeps its layers in step for as long as it is mounted. */
 export function followModals() {
 	/** The open modals, bottom to top. */
-	let open: HTMLDialogElement[] = [];
+	let open: HTMLElement[] = [];
 	const sync = () => {
-		const top = topDialog();
+		const top = topLayer();
 		const at = top ? open.indexOf(top) : -1;
-		const next = !top
-			? []
-			: at < 0
-				? [...open.filter((d) => d.isConnected && d.open && !d.inert), top]
-				: open.slice(0, at + 1);
+		const next = !top ? [] : at < 0 ? [...open.filter(stillUp), top] : open.slice(0, at + 1);
 		const closed = open.filter((d) => !next.includes(d));
 		const before = open;
 		open = next;

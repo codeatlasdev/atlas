@@ -4,10 +4,10 @@
   entry, and verify the hash chain of every log of the server. A crewmate's own log is in its settings, under Audit.
 -->
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import { onMount } from "svelte";
 	import { Button, Select, Spinner, toast } from "@codeatlasdev/ui";
 	import { Copy, RefreshCw, ShieldAlert, ShieldCheck } from "@lucide/svelte";
-	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { errText } from "#lib/api.ts";
 	import {
 		AUDIT_GROUPS,
@@ -73,7 +73,7 @@
 
 	function copy(text: string) {
 		navigator.clipboard.writeText(text).then(
-			() => marked("copied").success(m.crew_settings_audit_section_copied()),
+			() => said(m.crew_settings_audit_section_copied()),
 			() => toast.error(m.crew_settings_audit_section_could_not_copy()),
 		);
 	}

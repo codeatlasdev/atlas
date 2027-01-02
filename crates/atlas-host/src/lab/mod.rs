@@ -84,6 +84,7 @@ pub fn route(cmd: &HostCmd) -> Route {
         // The chats and their processes live in the main hostd.
         | C::Chat(_)
         | C::Folder(_)
+        | C::Clone(_)
         | C::Channel(_)
         | C::PtyOpen { .. }
         | C::WorktreeCreate { .. }

@@ -16,22 +16,13 @@ import { store } from "#lib/stores/projects.svelte.ts";
 import { announceTidy } from "#lib/stores/tidy.ts";
 
 /**
- * The one way to add a project: with another computer or a saved SSH host it first asks where (`AddProject.svelte`),
- * else it is the folder picker at once.
+ * The one "Add project" dialog: clone a repository, or open a folder that is already somewhere. Both lists of places are
+ * read before it opens, so nothing in it moves; what cannot be read says so elsewhere and never stands in the way.
  */
-export async function addProject() {
-	if (await elsewhereToo()) computers.addThere = { from: undefined };
-	else await addFromDisk();
-}
-
-/**
- * There is somewhere else a project could be. Both lists are read before the dialog opens, so nothing in it moves; what
- * cannot be read says so elsewhere and never stands in the way of adding one here.
- */
-async function elsewhereToo(): Promise<boolean> {
+export async function addProject(options: { clone?: boolean } = {}) {
 	if (!computers.ready) await load();
 	await loadHosts();
-	return computers.list.some((c) => !c.here) || ssh.saved.length > 0;
+	computers.addThere = { from: undefined, ...options };
 }
 
 /** Pick a folder of this computer and add it. */

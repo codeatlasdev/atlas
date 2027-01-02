@@ -474,6 +474,7 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::CrewCall { .. }
         | C::Computer(_)
         | C::Folder(_)
+        | C::Clone(_)
         | C::Channel(_) => Ability::Computer,
     }
 }

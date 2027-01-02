@@ -7,6 +7,7 @@ pub mod cache;
 pub mod channel;
 pub mod chat;
 pub mod check;
+pub mod clone;
 pub mod computers;
 pub mod config;
 pub mod crash_fingerprint;

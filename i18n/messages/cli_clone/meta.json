@@ -1,0 +1,9 @@
+{
+	"cli_clone_about": "Short description of `atlas clone` in `--help`.",
+	"cli_clone_arg_again": "Help line of the `again` argument of `atlas clone`.",
+	"cli_clone_arg_dir": "Help line of the `dir` argument of `atlas clone`.",
+	"cli_clone_arg_dry_run": "Help line of the `dry_run` argument of `atlas clone`.",
+	"cli_clone_arg_json": "Help line of the `json` argument of `atlas clone`.",
+	"cli_clone_arg_on": "Help line of the `on` argument of `atlas clone`.",
+	"cli_clone_arg_source": "Help line of the `source` argument of `atlas clone`."
+}

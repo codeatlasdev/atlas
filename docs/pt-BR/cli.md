@@ -2,7 +2,7 @@
 title: "Referência da CLI"
 description: "Todos os comandos do atlas, com opções, códigos de saída e saída `--json` para scripts."
 source: cli.md
-source_sha: "33a32ae6de246f2149f73b3ff97d234e51a2fa8b"
+source_sha: "bf5072e1bd8c2d0444079871c18f69d33774f7de"
 translation: machine
 ---
 
@@ -586,6 +586,19 @@ atlas init [--dry-run] [--json] [-d, --dir <DIR>]      # padrão .
 ```
 
 Grava um `atlas.yaml` mínimo (`name:` a partir do diretório mais os serviços detectados, ou um exemplo comentado) e imprime o que detectou. Falha se o `atlas.yaml` já existe. É também assim que você **salva** o que o `atlas dev` [detectou](configuration.md#sem-atlasyaml-config-detectada) em uma pasta sem um: o arquivo é exatamente a configuração que aquela execução usou. O arquivo começa com a [linha do schema](configuration.md#json-schema-autocompletar-no-editor). `--dry-run` imprime o arquivo em vez de gravá-lo (também quando já existe um, para comparar); `--json` imprime `{file, written, yaml, detection}`, em que cada serviço detectado traz seu `dir`, `port` (`null` = `port: auto`), o `env` ligado e o `reason` pelo qual foi escolhido (`apps/web/package.json script dev (vite)`).
+
+## `atlas clone`
+
+```bash
+atlas clone acme/shop                                  # dono/repo do GitHub, em ./shop
+atlas clone git@github.com:acme/shop.git ~/code/shop   # qualquer URL git, na pasta indicada
+atlas clone acme/shop --on studio                      # em outro computador seu (`atlas machine ls`)
+atlas clone acme/shop --dry-run --json                 # para onde iria e os clones que já existem
+```
+
+Clona com suas próprias credenciais do git (chave SSH, agente ou credential helper) e nunca pergunta no terminal; uma URL com senha ou token é recusada. Depois adiciona a pasta aos projetos do app. Quando já existe um clone do mesmo repositório, diz onde está e não faz nada (`--again` clona outro). Um destino com arquivos nunca é tocado. Ctrl-C cancela e remove só o que o clone criou.
+
+`--json` imprime um documento: `{"ok":true,"path","url","project"}`, ou `{"ok":false,"code","message","next"}`, com `code` igual a `clone.bad_source`, `clone.secret_in_url`, `clone.exists`, `clone.already_cloned`, `clone.auth`, `clone.host_key`, `clone.not_found`, `clone.network`, `clone.disk`, `clone.denied`, `clone.bad_folder`, `clone.no_git`, `clone.too_old`, `clone.cancelled` ou `clone.failed`. Saída 0 feito, 1 recusado ou com falha, 130 interrompido.
 
 ## `atlas config`
 

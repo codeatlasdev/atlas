@@ -22,7 +22,7 @@ pub const GROUPS: [(&str, &[&str]); 4] = [
         ],
     ),
     ("computer", &["app", "machine", "update", "doctor"]),
-    ("project", &["init", "config"]),
+    ("project", &["init", "clone", "config"]),
 ];
 
 /// The life of a change, as `atlas work --help` groups it (`help_section_<id>`).
@@ -118,6 +118,7 @@ const WRITES: &[&str] = &[
     "machine add",
     "machine remove",
     "machine rename",
+    "machine sessions",
     "machine share",
     "agent ask",
     "agent start",
@@ -132,7 +133,9 @@ const WRITES: &[&str] = &[
     "folder create",
     "folder delete",
     "folder move",
+    "folder pin",
     "folder rename",
+    "folder unpin",
     "agent inbox",
     "agent quiet",
     "agent reply",
@@ -166,6 +169,7 @@ const WRITES: &[&str] = &[
     "chat stop",
     "chat switch",
     "chat trust",
+    "clone",
     "config lang",
     "config migrate",
     "crew agui",
@@ -268,6 +272,7 @@ const EXITS: &[(&str, &[(u8, &str)])] = &[
             (9, "the turn was stopped"),
         ],
     ),
+    ("clone", &[(130, "interrupted: what it made is removed")]),
     ("config explain", &[(3, "no such service")]),
     (
         "crew audit verify",

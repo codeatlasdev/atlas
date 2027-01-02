@@ -1,8 +1,8 @@
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import { Button, Spinner, toast } from "@codeatlasdev/ui";
 	import { homeDir } from "@tauri-apps/api/path";
 	import { onMount } from "svelte";
-	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { errText } from "#lib/api.ts";
 	import { host, hostCall } from "#lib/host.ts";
 	import {
@@ -100,7 +100,7 @@
 	async function copy(text: string) {
 		try {
 			await navigator.clipboard.writeText(text);
-			marked("copied").success(m.settings_editor_languages_tab_command_copied());
+			said(m.settings_editor_languages_tab_command_copied());
 		} catch (e) {
 			toast.error(errText(e));
 		}

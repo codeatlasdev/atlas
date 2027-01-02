@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Kbd, Tooltip } from "@codeatlasdev/ui";
 	import type { Snippet } from "svelte";
+	import "#lib/shell/hints.ts";
 	import { liveShortcut } from "#lib/keymap.svelte.ts";
 
 	/**

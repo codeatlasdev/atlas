@@ -142,7 +142,6 @@
 						variant="ghost"
 						label={m.mobile_pair_card_copy_link()}
 						value={pairUrl(pairing.p)}
-						toast={m.mobile_pair_card_link_copied()}
 					/>
 				</div>
 			</div>

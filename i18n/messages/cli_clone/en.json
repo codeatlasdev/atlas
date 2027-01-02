@@ -1,0 +1,9 @@
+{
+	"cli_clone_about": "Clone a git repository, here or on another computer of yours, and add it",
+	"cli_clone_arg_again": "Clone even when a clone of the same repository is already there",
+	"cli_clone_arg_dir": "The folder to make (default: the repository's name, here)",
+	"cli_clone_arg_dry_run": "Say what it would do and change nothing",
+	"cli_clone_arg_json": "Print one JSON document",
+	"cli_clone_arg_on": "Run it on another computer of yours (`atlas machine ls`)",
+	"cli_clone_arg_source": "A git URL (https, ssh, git@host:path), owner/repo of GitHub, or a folder with a repository"
+}

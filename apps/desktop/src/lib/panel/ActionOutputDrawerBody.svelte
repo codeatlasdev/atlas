@@ -1,7 +1,8 @@
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import { useNow } from "#lib/clock.svelte.ts";
 	import { useSpace } from "#lib/shell/spaceCtx.ts";
-	import { Button, EmptyState, toast } from "@codeatlasdev/ui";
+	import { Button, EmptyState } from "@codeatlasdev/ui";
 	import { Copy, RotateCw } from "@lucide/svelte";
 	import Art from "#lib/art/Art.svelte";
 	import { onMount } from "svelte";
@@ -43,7 +44,7 @@
 		if (!run) return;
 		const text = run.lines.items.map((l) => stripAnsi(l.text)).join("\n");
 		await navigator.clipboard.writeText(text);
-		toast.success(
+		said(
 			m.panel_action_output_drawer_copied_lines({
 				count: run.lines.items.length,
 				shown: formatNumber(run.lines.items.length),

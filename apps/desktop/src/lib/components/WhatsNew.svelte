@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import { Button, Drawer, Spinner } from "@codeatlasdev/ui";
 	import {
 		ArrowRightLeft,
@@ -12,7 +13,6 @@
 		Wrench,
 	} from "@lucide/svelte";
 	import type { Component, Snippet } from "svelte";
-	import { marked } from "#lib/shell/notice.svelte.ts";
 	import { api } from "#lib/api.ts";
 	import Rich from "#lib/i18n/Rich.svelte";
 	import { hostState, openHostPrompt } from "#lib/stores/hostStatus.svelte.ts";
@@ -106,7 +106,7 @@
 
 	async function copy(text: string) {
 		await navigator.clipboard.writeText(text);
-		marked("copied").success(m.viewers_files_copy_copied());
+		said(m.viewers_files_copy_copied());
 	}
 
 	$effect(() => {

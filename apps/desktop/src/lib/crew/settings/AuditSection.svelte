@@ -2,9 +2,9 @@
      approvals and who answered, tasks, setting changes. Filter by group; Copy puts the whole entry (nothing shortened,
      secrets already replaced by hostd) on the clipboard. -->
 <script lang="ts">
+	import { said } from "#lib/shell/said.ts";
 	import { Select, toast } from "@codeatlasdev/ui";
 	import { Copy, RefreshCw, ShieldAlert, ShieldCheck } from "@lucide/svelte";
-	import { marked } from "#lib/shell/notice.svelte.ts";
 	import type { Crewmate } from "#lib/crew.ts";
 	import type { CrewmateSettings } from "#lib/crew/settings/settings.svelte.ts";
 	import {
@@ -74,7 +74,7 @@
 
 	function copy(text: string) {
 		navigator.clipboard.writeText(text).then(
-			() => marked("copied").success(m.crew_settings_audit_section_copied()),
+			() => said(m.crew_settings_audit_section_copied()),
 			() => toast.error(m.crew_settings_audit_section_could_not_copy()),
 		);
 	}

@@ -78,6 +78,9 @@ enum Commands {
     /// Initialize atlas.yaml for the current project
     Init(commands::init::InitArgs),
 
+    /// Clone a git repository, here or on another computer of yours, and add it
+    Clone(commands::clone::CloneArgs),
+
     /// Validate atlas.yaml, explain or migrate it, print its JSON Schema or set the display language
     Config {
         #[command(subcommand)]
@@ -463,6 +466,7 @@ async fn run() -> Result<()> {
             | Commands::Agent(_)
             | Commands::Channel(_)
             | Commands::Folder(_)
+            | Commands::Clone(_)
             | Commands::Work { .. }
             | Commands::Machine { .. }
     ) || matches!(&command, Commands::Dev(a) if a.command.as_ref().is_some_and(|c| c.is_quiet()))
@@ -488,6 +492,7 @@ async fn run() -> Result<()> {
         Commands::Update(args) => args.run().await?,
         Commands::Doctor(args) => args.run().await?,
         Commands::Init(args) => args.run().await?,
+        Commands::Clone(args) => args.run().await?,
         Commands::Config { command } => command.run()?,
         Commands::Mcp(args) => args.run().await?,
         Commands::Hook(args) => args.run().await?,

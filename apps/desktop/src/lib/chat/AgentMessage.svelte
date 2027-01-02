@@ -48,7 +48,9 @@
 	<header>
 		{#if from.kind === "parent"}
 			<!-- The one that started this helper: Back and the parent button lead to it. -->
-			<span class="who">{#if from.engine}<AgentLogo agent={from.engine} size={14} />{/if}<b>{from.name}</b></span>
+			<span class="who"
+				>{#if from.engine}<AgentLogo agent={from.engine} size={14} />{/if}<b>{from.name}</b></span
+			>
 		{:else}
 			<Party name={from.name} />
 		{/if}
@@ -62,8 +64,7 @@
 	</header>
 	{#if asked}
 		<p class="asked" title={asked}>
-			<CornerDownRight size={12} aria-hidden="true" /><span
-				>{m.chat_from_answering({ question: asked })}</span
+			<CornerDownRight size={12} aria-hidden="true" /><span>{m.chat_from_answering({ question: asked })}</span
 			>
 		</p>
 	{/if}

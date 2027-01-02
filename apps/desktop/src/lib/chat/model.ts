@@ -5,7 +5,18 @@
  * every order of the same lines ends in the same turns.
  */
 import { applyChunk as growText, withoutAction, type TaskText } from "#lib/crew/streamText.ts";
-import type { Chunk, Event, FileDelta, From, Line, Peek, Phase, PictureRef, PlanItem, WaitOn } from "./wire.ts";
+import type {
+	Chunk,
+	Event,
+	FileDelta,
+	From,
+	Line,
+	Peek,
+	Phase,
+	PictureRef,
+	PlanItem,
+	WaitOn,
+} from "./wire.ts";
 
 /**
  * `cut`: the turn ended before the call did. `stopped`: the person's Stop ended it (the view's word; the events do not

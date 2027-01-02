@@ -88,7 +88,14 @@ export type Event =
 	| { type: "phase"; phase: Phase; on?: WaitOn }
 	/** The person's words into the running turn, once the engine has them. Made by a place, not on the wire. */
 	/** `state`: words for a helper that its model has not had yet, or nobody knows. */
-	| { type: "said"; id: string; text: string; images: PictureRef[]; state?: "queued" | "unknown"; from?: From }
+	| {
+			type: "said";
+			id: string;
+			text: string;
+			images: PictureRef[];
+			state?: "queued" | "unknown";
+			from?: From;
+	  }
 	| { type: "text"; text: string }
 	| { type: "plan"; items: PlanItem[] }
 	| { type: "stalled"; secs: number }

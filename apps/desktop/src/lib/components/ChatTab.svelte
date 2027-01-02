@@ -110,7 +110,10 @@
 	const working = $derived(v(() => c.running !== undefined));
 	/** The messages between this agent and others that the thread does not say already, each at its time. */
 	const talk = $derived.by(() => {
-		const held = heldMail(turns, v(() => c.waiting));
+		const held = heldMail(
+			turns,
+			v(() => c.waiting),
+		);
 		return ofTab(mail.list, c.id).filter((x) => !held.has(x.id));
 	});
 	const shownTurns = $derived(talk.length ? withMail(turns, talk) : turns);

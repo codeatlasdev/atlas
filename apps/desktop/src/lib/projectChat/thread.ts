@@ -360,7 +360,12 @@ export abstract class ConversationThread {
 		this.paused = q.paused;
 	}
 
-	#prompt(turn: string, { text, from: raw }: { text: string; from?: unknown }, pictures: unknown, at: number) {
+	#prompt(
+		turn: string,
+		{ text, from: raw }: { text: string; from?: unknown },
+		pictures: unknown,
+		at: number,
+	) {
 		const from = fromOf(raw);
 		const images = pictured(pictures, turn);
 		const held = this.inputs.get(turn)?.sent;

@@ -47,10 +47,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 			frames = cb;
 		}
 	},
-	invoke: async (
-		cmd: string,
-		a: { cmd: string; args: Record<string, unknown> },
-	) => {
+	invoke: async (cmd: string, a: { cmd: string; args: Record<string, unknown> }) => {
 		if (cmd === "workspace_load") return { doc: null, recovered: null };
 		if (cmd === "host_pty_list") return [loginPty];
 		if (cmd === "crew_agent_install") {
@@ -62,13 +59,10 @@ tauriMock("@tauri-apps/api/core", () => ({
 			return 1;
 		}
 		calls.push({ cmd: a?.cmd ?? cmd, args: a?.args ?? {} });
-		if (a?.cmd === "crew_engine_login")
-			return { engine: "omp", pty: "login-1" };
+		if (a?.cmd === "crew_engine_login") return { engine: "omp", pty: "login-1" };
 		if (a?.cmd === "pty_attach") return {};
-		if (a?.cmd === "crew_engine_status" && a.args.ready_for)
-			return { engines: [], blocked };
-		if (a?.cmd === "crew_engine_status")
-			return { engines: [{ engine: "omp", state: engineState }] };
+		if (a?.cmd === "crew_engine_status" && a.args.ready_for) return { engines: [], blocked };
+		if (a?.cmd === "crew_engine_status") return { engines: [{ engine: "omp", state: engineState }] };
 		return a?.cmd === "crewmate_tasks" ? { tasks: [] } : {};
 	},
 }));
@@ -83,8 +77,7 @@ await uiKit.installUiKit();
 await uiKit.useRealKit("Button");
 
 const { flushSync, mount, unmount } = await import("svelte");
-const { default: CrewChatView } =
-	await import("../../../../test/CrewChatHarness.svelte");
+const { default: CrewChatView } = await import("../../../../test/CrewChatHarness.svelte");
 const { ChatState } = await import("./chat.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 
@@ -122,9 +115,7 @@ beforeEach(() => {
 			conn: "ok",
 		},
 	];
-	ws.doc.worktrees = [
-		{ id: "w1", repoId: "w1", path: "/tmp/w", name: "w", isMain: true },
-	];
+	ws.doc.worktrees = [{ id: "w1", repoId: "w1", path: "/tmp/w", name: "w", isMain: true }];
 	ws.doc.tabs = [];
 	ws.doc.groups = [];
 	ws.doc.layouts = {};
@@ -163,10 +154,7 @@ function show(t, crewmate = {}) {
 		}),
 	);
 	done = () => (unmount(app), target.remove());
-	const button = (text) =>
-		[...target.querySelectorAll("button")].find(
-			(b) => b.textContent.trim() === text,
-		);
+	const button = (text) => [...target.querySelectorAll("button")].find((b) => b.textContent.trim() === text);
 	const click = (text) => {
 		const b = button(text);
 		if (!b) throw new Error(`no "${text}" button in: ${target.textContent}`);
@@ -180,9 +168,7 @@ const sent = () => calls.filter((c) => c.cmd === "crewmate_task");
 describe("a task whose engine is not signed in", () => {
 	test("says it in the crewmate's voice, names the server, and offers the sign-in instead of Retry", () => {
 		const { target, button } = show(task("crew.engine.needs_signin"));
-		expect(target.textContent).toContain(
-			"omp is not connected on Crew box. Connect it and I can start.",
-		);
+		expect(target.textContent).toContain("omp is not connected on Crew box. Connect it and I can start.");
 		expect(button("Connect omp")).toBeTruthy();
 		expect(button("Retry")).toBeUndefined();
 		// Not the raw engine error, and not the "nothing finished" facts of an ordinary failure.
@@ -192,17 +178,12 @@ describe("a task whose engine is not signed in", () => {
 	test("Connect starts the engine's own sign-in as that crewmate and shows its terminal in the card, with no project open", async () => {
 		const { click, target } = show(task("crew.engine.needs_signin"));
 		click("Connect omp");
-		await until(
-			() => target.querySelector(".term input"),
-			"the sign-in terminal in the card",
-		);
-		expect(calls.find((c) => c.cmd === "crew_engine_login").args).toMatchObject(
-			{
-				engine: "omp",
-				crewmate: "c1",
-				host: "ssh:crew@box",
-			},
-		);
+		await until(() => target.querySelector(".term input"), "the sign-in terminal in the card");
+		expect(calls.find((c) => c.cmd === "crew_engine_login").args).toMatchObject({
+			engine: "omp",
+			crewmate: "c1",
+			host: "ssh:crew@box",
+		});
 		expect(calls.find((c) => c.cmd === "pty_attach").args).toMatchObject({
 			pty: "login-1",
 			output: false,
@@ -222,10 +203,7 @@ describe("a task whose engine is not signed in", () => {
 		const frame = new Uint8Array([0, ...text]);
 		frames(frame.buffer);
 		await until(
-			() =>
-				target
-					.querySelector(".term pre")
-					?.textContent.includes("Paste code here"),
+			() => target.querySelector(".term pre")?.textContent.includes("Paste code here"),
 			"the output",
 		);
 	});
@@ -233,20 +211,12 @@ describe("a task whose engine is not signed in", () => {
 	test("what is typed in the card goes to the sign-in terminal as a line", async () => {
 		const { click, target } = show(task("crew.engine.needs_signin"));
 		click("Connect omp");
-		await until(
-			() => target.querySelector(".term input"),
-			"the terminal input",
-		);
+		await until(() => target.querySelector(".term input"), "the terminal input");
 		const input = target.querySelector(".term input");
 		input.value = "sk-123";
 		input.dispatchEvent(new Event("input", { bubbles: true }));
-		input.dispatchEvent(
-			new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
-		);
-		await until(
-			() => calls.some((c) => c.cmd === "pty_write"),
-			"the line reaching the terminal",
-		);
+		input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+		await until(() => calls.some((c) => c.cmd === "pty_write"), "the line reaching the terminal");
 		const w = calls.find((c) => c.cmd === "pty_write").args;
 		expect(w.pty).toBe("login-1");
 		expect(atob(w.data)).toBe("sk-123\r");
@@ -257,30 +227,19 @@ describe("a task whose engine is not signed in", () => {
 			hook_task_unbound: true,
 		});
 		click("Connect omp");
-		await until(
-			() => calls.some((c) => c.cmd === "crew_engine_login"),
-			"the login request",
-		);
-		expect(
-			calls.find((c) => c.cmd === "crew_engine_login").args.crewmate,
-		).toBeUndefined();
+		await until(() => calls.some((c) => c.cmd === "crew_engine_login"), "the login request");
+		expect(calls.find((c) => c.cmd === "crew_engine_login").args.crewmate).toBeUndefined();
 	});
 
 	test("when the terminal ends signed in, the card says so and Retry sends the same task again", async () => {
 		const { target, click, button } = show(task("crew.engine.needs_signin"));
 		click("Connect omp");
 		await until(() => events.length > 0, "the exit listener");
-		await until(
-			() => target.textContent.includes("Waiting for the sign-in"),
-			"the card saying it waits",
-		);
+		await until(() => target.textContent.includes("Waiting for the sign-in"), "the card saying it waits");
 		engineState = "signed_in";
-		for (const cb of events)
-			cb({ payload: { ev: "pty_exit", pty: "login-1" } });
+		for (const cb of events) cb({ payload: { ev: "pty_exit", pty: "login-1" } });
 		await until(() => button("Retry"), "Retry after the sign-in");
-		expect(
-			calls.find((c) => c.cmd === "crew_engine_status").args,
-		).toMatchObject({
+		expect(calls.find((c) => c.cmd === "crew_engine_status").args).toMatchObject({
 			refresh: true,
 			crewmate: "c1",
 		});
@@ -294,16 +253,11 @@ describe("a task whose engine is not signed in", () => {
 		const { target, click, button } = show(task("crew.engine.needs_signin"));
 		click("Connect omp");
 		await until(() => events.length > 0, "the exit listener");
-		for (const cb of events)
-			cb({ payload: { ev: "pty_exit", pty: "some-other" } });
+		for (const cb of events) cb({ payload: { ev: "pty_exit", pty: "some-other" } });
 		await new Promise((r) => setTimeout(r, 20));
 		expect(calls.some((c) => c.cmd === "crew_engine_status")).toBe(false);
-		for (const cb of events)
-			cb({ payload: { ev: "pty_exit", pty: "login-1" } });
-		await until(
-			() => target.textContent.includes("still not connected"),
-			"the still-signed-out line",
-		);
+		for (const cb of events) cb({ payload: { ev: "pty_exit", pty: "login-1" } });
+		await until(() => target.textContent.includes("still not connected"), "the still-signed-out line");
 		expect(button("Retry")).toBeUndefined();
 		expect(button("Connect omp")).toBeTruthy();
 	});
@@ -325,18 +279,11 @@ describe("an engine that is not connected, before anything is sent", () => {
 		expect(target.textContent).toContain("omp is not connected on Crew box.");
 		click("Connect omp");
 		await until(() => events.length > 0, "the exit listener");
-		await until(
-			() => target.textContent.includes("Waiting for the sign-in"),
-			"the card saying it waits",
-		);
+		await until(() => target.textContent.includes("Waiting for the sign-in"), "the card saying it waits");
 		engineState = "signed_in";
 		blocked = null;
-		for (const cb of events)
-			cb({ payload: { ev: "pty_exit", pty: "login-1" } });
-		await until(
-			() => !target.textContent.includes("omp is not connected"),
-			"the card gone",
-		);
+		for (const cb of events) cb({ payload: { ev: "pty_exit", pty: "login-1" } });
+		await until(() => !target.textContent.includes("omp is not connected"), "the card gone");
 		expect(button("Retry")).toBeUndefined();
 		expect(sent()).toEqual([]);
 	});
@@ -345,10 +292,7 @@ describe("an engine that is not connected, before anything is sent", () => {
 		for (const answer of [null, undefined]) {
 			blocked = answer;
 			const { target } = show(fine());
-			await until(
-				() => calls.some((c) => c.args.ready_for === "c1"),
-				"the question",
-			);
+			await until(() => calls.some((c) => c.args.ready_for === "c1"), "the question");
 			await new Promise((r) => setTimeout(r, 20));
 			expect(target.textContent).not.toContain("is not connected");
 			done();
@@ -361,9 +305,7 @@ describe("an engine that is not connected, before anything is sent", () => {
 		blocked = "needs_signin";
 		const { target } = show(task("crew.engine.needs_signin"));
 		await new Promise((r) => setTimeout(r, 20));
-		expect(
-			target.textContent.split("omp is not connected on Crew box").length,
-		).toBe(2);
+		expect(target.textContent.split("omp is not connected on Crew box").length).toBe(2);
 		expect(calls.some((c) => c.args.ready_for)).toBe(false);
 	});
 });
@@ -381,12 +323,8 @@ describe("several tasks failed for the same engine", () => {
 		crew.tasks = [newer, older];
 		const first = show(older);
 		expect(first.button("Connect omp")).toBeUndefined();
-		expect(first.target.textContent).toContain(
-			"omp is not signed in on this server",
-		);
-		expect(first.target.textContent).not.toContain(
-			"Connect it and I can start",
-		);
+		expect(first.target.textContent).toContain("omp is not signed in on this server");
+		expect(first.target.textContent).not.toContain("Connect it and I can start");
 		done();
 		const second = show(newer);
 		expect(second.button("Connect omp")).toBeTruthy();
@@ -415,27 +353,19 @@ describe("a task whose engine is not installed", () => {
 		);
 		expect(target.textContent).toContain("omp is not installed on Crew box.");
 		click("Install omp");
-		await until(
-			() => calls.some((c) => c.cmd === "crew_agent_install"),
-			"the install",
-		);
+		await until(() => calls.some((c) => c.cmd === "crew_agent_install"), "the install");
 		expect(calls.find((c) => c.cmd === "crew_agent_install").args).toEqual({
 			hostKey: "ssh:crew@box",
 			agentId: "omp",
 		});
 		// Installed but not signed in: the card turns into the sign-in one.
-		await until(
-			() => button("Connect omp"),
-			"the sign-in button after the install",
-		);
+		await until(() => button("Connect omp"), "the sign-in button after the install");
 	});
 });
 
 describe("any other failure", () => {
 	test("keeps the plain sentence and Retry: the card is only for the engine codes", () => {
-		const { target, button } = show(
-			task(undefined, { error: "agent exited (code 1)" }),
-		);
+		const { target, button } = show(task(undefined, { error: "agent exited (code 1)" }));
 		expect(target.textContent).toContain("agent exited (code 1)");
 		expect(button("Retry")).toBeTruthy();
 		expect(button("Connect omp")).toBeUndefined();

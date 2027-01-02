@@ -72,8 +72,7 @@
 			if (state === "signed_in") {
 				phase = "ready";
 				onready?.();
-			}
-			else if (state === "needs_signin") {
+			} else if (state === "needs_signin") {
 				moved = "needs_signin";
 				phase = "still";
 			} else phase = "still";

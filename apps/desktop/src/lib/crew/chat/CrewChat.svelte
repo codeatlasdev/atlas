@@ -302,7 +302,8 @@
 	/** Asked when the chat opens and again when its newest task moves. A task that failed for it has the card itself. */
 	const question = $derived.by(() => {
 		const newest = tasks.reduce<CrewmateTask | undefined>((a, b) => (a && a.ts > b.ts ? a : b), undefined);
-		if (!online || blocked || newest?.state === "running" || (newest && engineSetupOf(newest))) return undefined;
+		if (!online || blocked || newest?.state === "running" || (newest && engineSetupOf(newest)))
+			return undefined;
 		return [hostKey, crewmate.id, engineIdOf(crewmate), newest?.id, newest?.state].join("\n");
 	});
 	let found = $state<{ of: string; kind?: EngineSetup | undefined }>();

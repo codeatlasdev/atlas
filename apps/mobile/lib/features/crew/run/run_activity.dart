@@ -24,6 +24,7 @@ import 'package:atlas_mobile/features/crew/run/run_view.dart';
 import 'package:atlas_mobile/features/crew/run/run_words.dart';
 import 'package:atlas_mobile/core/protocol/chat_wire.dart' show saidNotice;
 import 'package:atlas_mobile/features/agents/timeline/chat_messages.dart';
+import 'package:atlas_mobile/core/wall_clock.dart';
 
 TurnState turnStateOf(CrewmateTask t) => switch (t.state) {
   'done' => TurnState.done,
@@ -488,7 +489,7 @@ class _RunBlocksState extends State<RunBlocks> {
       children: [
         if (child.alive && !gone)
           EverySecond(
-            builder: (_) => line(took(DateTime.now().millisecondsSinceEpoch)),
+            builder: (_) => line(took(wallClock().millisecondsSinceEpoch)),
           )
         else
           line(took(child.endedAt)),
@@ -577,7 +578,7 @@ class PressLine extends StatelessWidget {
 /// that run at once each have a line, three at most.
 /// What [live] is doing, in one line.
 String liveWords(AppLocalizations l, Live live) {
-  final now = DateTime.now().millisecondsSinceEpoch;
+  final now = wallClock().millisecondsSinceEpoch;
   final since = live.since;
   return switch (live.kind) {
     LiveKind.needsYou => l.mobile_crew_activity_needs_you,

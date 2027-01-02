@@ -3,8 +3,9 @@
 library;
 
 import 'package:atlas_mobile/core/protocol/agent_registry_data.dart';
+import 'package:atlas_mobile/core/wall_clock.dart';
 
-int demoNowSeconds() => DateTime.now().millisecondsSinceEpoch ~/ 1000;
+int demoNowSeconds() => wallClock().millisecondsSinceEpoch ~/ 1000;
 
 /// Whether the demo accepts [cron] the way hostd's parser does for the cases a phone can send: five
 /// fields, each number inside its field's range (`*`, `*/n`, `a-b`, `a,b` built from such numbers).

@@ -8,6 +8,7 @@ import 'package:atlas_mobile/core/ui/atlas_theme.dart';
 import 'package:atlas_mobile/core/ui/l10n.dart';
 import 'package:atlas_mobile/features/crew/crew_text.dart';
 import 'package:atlas_mobile/features/crew/steps.dart';
+import 'package:atlas_mobile/core/wall_clock.dart';
 
 // ── Step groups view ──────────────────────────────────────────────────────────
 
@@ -47,7 +48,7 @@ class StepGroupsView extends StatelessWidget {
               running
                   ? (startedAt != null
                         ? l.mobile_crew_chat_steps_working_for(
-                            crewElapsed(startedAt!, DateTime.now()),
+                            crewElapsed(startedAt!, wallClock()),
                           )
                         : l.mobile_crew_chat_steps_working)
                   : l.mobile_crew_chat_steps_done,
@@ -80,7 +81,7 @@ class StepGroupsView extends StatelessWidget {
                 child: Text(
                   startedAt != null
                       ? l.mobile_crew_chat_steps_working_for(
-                          crewElapsed(startedAt!, DateTime.now()),
+                          crewElapsed(startedAt!, wallClock()),
                         )
                       : l.mobile_crew_chat_steps_working,
                   style: Theme.of(context).textTheme.titleMedium!

@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
-int demoNow() => DateTime.now().millisecondsSinceEpoch;
+import 'package:atlas_mobile/core/wall_clock.dart';
+
+int demoNow() => wallClock().millisecondsSinceEpoch;
 
 /// A reply to a command: its data, or the refusal. A refusal hostd codes (`protocol::REPLY_CODES`) carries its
 /// stable `code` and `args` as well as the English `error`.

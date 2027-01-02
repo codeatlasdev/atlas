@@ -63,6 +63,7 @@ import 'package:atlas_mobile/features/crew/permissions/mode_text.dart';
 import 'package:atlas_mobile/features/crew/profile/crewmate_profile_screen.dart';
 import 'package:atlas_mobile/features/crew/run/crew_run_provider.dart';
 import 'package:atlas_mobile/core/ui/problem.dart';
+import 'package:atlas_mobile/core/wall_clock.dart';
 
 part 'crew_view.dart';
 
@@ -675,9 +676,7 @@ class CrewChatSource extends ChatSource {
             key: _taskKeys.putIfAbsent(task.id, GlobalKey.new),
             task: task,
             enter: _arriving.contains(task.id),
-            day: day
-                ? crewDayLabel(context.l10n, task.ts, DateTime.now())
-                : null,
+            day: day ? crewDayLabel(context.l10n, task.ts, wallClock()) : null,
             crewmateId: crewmateId,
             device: device,
             look: crewmate?.look,

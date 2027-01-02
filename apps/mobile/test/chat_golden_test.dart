@@ -16,8 +16,10 @@ import 'support/demo_harness.dart';
 import 'support/fake_permissions.dart';
 
 import 'support/fonts.dart';
+import 'support/wall_clock.dart';
 
 void main() {
+  fixWallClock();
   setUpAll(loadFonts);
 
   for (final (name, locale, scale) in const [

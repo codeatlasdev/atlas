@@ -31,7 +31,7 @@ More than one agent or issue at once: one pull request and one full gate, not on
 
 ## The gate
 
-A topic branch checks itself on CI without taking a macOS runner: `gh workflow run CI --ref <branch> -f macos=false`. Such a run never counts for a merge or a release. CI capacity is shared (about three runs at once queue Linux and Windows jobs too): dispatch once per finished head, never per push, and the batch goes before a topic branch.
+**CI is off (maintainer decision). Never start it: no `gh workflow run CI`, no `ci/mac-*` push, no waiting for a run.** `bun run check:changed` on the committed tree is the whole proof for a merge and for an alpha. Someone else's runs in the list (other branches, bots) are not yours to wait for. Only when the maintainer asks for a run by name: `gh workflow run CI --ref <branch>` (`-f macos=false` leaves the Macs out; such a run gates nothing).
 
 1. `bun run check` on its own; read the exit code (`> /tmp/check.log 2>&1; echo rc=$?`). Never chain `git push` or a release after it with `;`.
    Every check runs, also after one failed; the summary names each failure with `bun run check --only <id>`. A plain rerun runs everything. While fixing, `--resume` skips what passed on the same bytes in the last 24 h, in any worktree, and says which one proved it (never the checks that read the network); the final gate of a batch never uses `--resume`.

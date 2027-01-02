@@ -38,7 +38,8 @@ jobs:
   #
   # OFF by the maintainer's decision of 2026-12-29: on a pull request or a push nothing runs, and the required check `CI`
   # only says so. The gate is `bun run check` on your computer. A dispatch still runs everything:
-  # `gh workflow run CI --ref BRANCH`. To turn it on again, remove this `if`, the first step of the job `ci` and the `off` branch of `run-name`.
+  # `gh workflow run CI --ref BRANCH`. To turn it on again, remove this `if`, the first step of the job `ci` and the `off` branch of `run-name`,
+  # and give `rust-macos` its `release-candidate` branches back in .circleci/config.yml.
   plan:
     name: Plan
     if: ${{ github.event_name == 'workflow_dispatch' }}

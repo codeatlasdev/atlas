@@ -1,9 +1,9 @@
-<!-- The "…" of a server's header: the crew's views, what is new in it and the tour. -->
+<!-- The "…" of a server's header: the crew's views, what is new in it and Help. -->
 <script lang="ts">
 	import { DropdownMenu, DropdownMenuItem, DropdownMenuSeparator } from "@codeatlasdev/ui";
 	import { CircleHelp, Columns3, Ellipsis, Network, Sparkles } from "@lucide/svelte";
 	import LazyOpen from "#lib/components/LazyOpen.svelte";
-	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
+	import { onboarding } from "#lib/onboarding/state.svelte.ts";
 	import { showView } from "#lib/crew/crewViews.ts";
 	import { whatsNew } from "#lib/crew/whatsNew.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -29,7 +29,7 @@
 		{#snippet icon()}<Sparkles size={13} />{/snippet}
 		{m.crew_workspace_sidebar_footer_whats_new()}
 	</DropdownMenuItem>
-	<DropdownMenuItem onclick={() => crewOnboarding.openAt("intro")}>
+	<DropdownMenuItem onclick={() => (onboarding.helpOpen = true)}>
 		{#snippet icon()}<CircleHelp size={13} />{/snippet}
 		{m.crew_workspace_sidebar_footer_help()}
 	</DropdownMenuItem>

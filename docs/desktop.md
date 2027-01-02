@@ -43,7 +43,7 @@ The release is decided the instant your fingers lift (not after a quiet gap), th
 
 **First run.** With no projects, Atlas asks two things. **Find my projects** scans the usual folders and lists what it finds (**Add a folder…** picks one yourself); then you choose the agent new chats use, among those installed. The next screen is the message box of the project. Nothing is started or written by itself. **Skip for now** closes it; it does not come back once you add a project or skip.
 
-**The tour.** A guided tour spotlights the sidebar, spaces, header breadcrumb, the project panel, a service card and the jump palette. → or Enter next, ← back, Esc skip. Steps whose part of the screen is not visible are skipped. Take it from ⌘⇧P → _Take the tour_ or Settings → _Help & onboarding_.
+**The tour.** A guided tour spotlights the sidebar, spaces, header breadcrumb, the project panel, a service card and the jump palette. → or Enter next, ← back, Esc skip. Steps whose part of the screen is not visible are skipped. Take it from ⌘⇧P → _Take the tour_ or Settings → _Help & onboarding_. Skipped, it starts again where you left it (until the app is closed).
 
 **Files in a chat.** Drop files from anywhere on a project chat, paste them, or press the paperclip. A picture goes with the message; any other file is linked from the folder it is in and shows as its name, never its path (point at it to see the path, press it to open it). What is dropped outside a chat still opens in Atlas. In a chat that runs on another computer, and with a crewmate, only pictures can be sent. A picture on this computer that an agent shows is drawn in the answer; one from the web is a link, and is not loaded.
 
@@ -53,7 +53,7 @@ The release is decided the instant your fingers lift (not after a quiet gap), th
 
 **Getting started checklist.** A small card in the bottom-right corner tracks six first steps: add a project, start the stack, open a terminal (⌘T), run an agent (⌘⇧A), try the command palette (⌘⇧P), search a file (⌘P). Items tick themselves when you do the thing, whichever way you did it. Collapse it with its header (or Esc), dismiss it with ✕ (it also leaves by itself when done). The corner is one column shared with toasts and suggestions: errors and toasts come first (newest nearest the corner, three at most, the rest under **+N more**), the checklist folds to its header while one is showing and opens again after (if you had it open), and a suggestion (enable an agent's hooks, use your Ghostty theme, "Updated to…") waits for a calm corner, one at a time. In a narrow window the column is a full-width bottom sheet. _Show getting started checklist_ in ⌘⇧P, or Settings → _Help & onboarding_, brings it back; _Start over_ resets the tour and the checklist.
 
-**Help.** ⌘/ (or `?` outside a text field) opens a searchable cheat sheet generated from the live keymap, so it shows your own remaps. State is saved under `onboarding` in `~/.atlas/desktop/settings.json`.
+**Help.** ⌘/ (or _Help_ in a crew server's **…** menu) says what the screen in front of you is for, with its docs page, and offers the tour, the shortcuts, the checklist, what is new and **Report a problem**, which opens a GitHub issue with your version and system filled in; nothing is sent until you submit it there. `?` outside a text field opens the searchable cheat sheet generated from the live keymap, so it shows your own remaps. State is saved under `onboarding` in `~/.atlas/desktop/settings.json`.
 
 ## Install
 

@@ -190,3 +190,18 @@ test("with no crew server no tour sets one up: this computer can host a crewmate
 	await settle();
 	expect(crewOnboarding.open).toBe(false);
 });
+
+test("the first run does not open over a server setup that was started", async () => {
+	const { crewOnboarding } = await import("#lib/crew/crewOnboarding.svelte.ts");
+	crewOnboarding.open = false;
+	localStorage.removeItem("crew:onboarding:seen");
+	crewOnboarding.keep({ server: "ssh:atlas-crew@box" });
+	crew.servers = [
+		{ key: "", name: "This computer", crewmates: [], ok: true, conn: "ok" },
+		{ key: "ssh:atlas-crew@box", name: "box", crewmates: [], ok: true, conn: "ok" },
+	];
+	crew.selected = null;
+	await render();
+	expect(crewOnboarding.open).toBe(false);
+	crewOnboarding.discard();
+});

@@ -19,28 +19,29 @@ const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
 
 const { Onboarding } = await import("./onboarding.svelte.ts");
+const { crewOnboarding } = await import("#lib/crew/crewOnboarding.svelte.ts");
 const { agents } = await import("#lib/stores/agents.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let ob: InstanceType<typeof Onboarding>;
-let finished = 0;
 beforeEach(() => {
 	calls.length = 0;
 	answers = {};
-	finished = 0;
 	agents.list = [
 		{ id: "omp", label: "omp", installed: true, path: null, version: null, custom: false },
 		{ id: "claude", label: "Claude Code", installed: true, path: null, version: null, custom: false },
 	];
 	crew.servers = [{ key: "ssh:atlas-crew@box", name: "box", ok: true, crewmates: [] }];
-	ob = new Onboarding(() => finished++);
+	crewOnboarding.discard();
+	crewOnboarding.open = true;
+	ob = new Onboarding();
 	ob.step = "engine";
 	ob.launchedNow = "ssh:atlas-crew@box";
 });
 afterEach(() => {
-	// The port typed is kept for a server not added yet (crewOnboarding): the next file starts from the default.
-	ob.portText = "22";
+	// What was typed is kept for a server not added yet: the next file starts blank.
+	crewOnboarding.discard();
 	ob.dispose();
 	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true }];
 });
@@ -55,7 +56,7 @@ describe("picking a ready engine", () => {
 		expect(ob.step).toBe("ready");
 		await sleep(650);
 		expect(ob.step, "the pending advance was cancelled").toBe("ready");
-		expect(finished).toBe(0);
+		expect(crewOnboarding.open, "the setup was not closed").toBe(true);
 	});
 
 	test("a double click advances once", async () => {
@@ -64,7 +65,7 @@ describe("picking a ready engine", () => {
 		ob.handleEngineCardClick("omp");
 		await sleep(650);
 		expect(ob.step).toBe("ready");
-		expect(finished).toBe(0);
+		expect(crewOnboarding.open, "the setup was not closed").toBe(true);
 	});
 
 	test("Back inside the pause cancels the advance", async () => {
@@ -167,6 +168,6 @@ describe("the SSH port field", () => {
 	});
 
 	test("starting on the connect step skips the tour", () => {
-		expect(new Onboarding(() => {}, "connect").step).toBe("connect");
+		expect(new Onboarding("connect").step).toBe("connect");
 	});
 });

@@ -20,7 +20,7 @@
 	import CrewmateFace from "#lib/crew/CrewmateFace.svelte";
 	import { projectLabel, type RecruitStep } from "#lib/crew/crewSetup.ts";
 	import { githubCrew } from "#lib/crew/githubCrew.svelte.ts";
-	import { replayCrewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
+	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 	import { optionIn } from "#lib/crew/motion.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -70,10 +70,11 @@
 		// init reads the store (the server, its engines): that must not make this effect run again when the crew list
 		// refreshes (after Recruit it did, and the cleanup below stopped the chat from opening).
 		void untrack(() => f.init()).then(() => {
-			// No server engine is ready: the onboarding sets one up instead.
+			// No server engine is ready: sign one in on that server.
 			if (f.noEngine) {
+				const server = f.hostKey;
 				onclose();
-				replayCrewOnboarding();
+				crewOnboarding.openAt("engine", null, server);
 			}
 		});
 		return () => {

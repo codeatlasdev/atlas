@@ -14,6 +14,7 @@ import { agents } from "#lib/stores/agents.svelte.ts";
 import { builtinAgent, isBuiltinAgent } from "#lib/agentRegistry.ts";
 import { crewNav } from "#lib/crew/workspace/navigate.svelte.ts";
 import { crewOnboarding, SEEN_KEY } from "#lib/crew/crewOnboarding.svelte.ts";
+import { pendingSetup } from "./pending.ts";
 import { randomLook } from "#lib/crew/look.ts";
 import { ProviderForm } from "#lib/crew/providerForm.svelte.ts";
 import { openSigninPty, watchSigninPty, writeSigninLine } from "./signinPty.ts";
@@ -75,7 +76,12 @@ export class Onboarding {
 	readonly hasHost = $derived(crew.servers.some((h) => h.key !== ""));
 	readonly isInfoStep = $derived(infoStepIndex(this.step) >= 0);
 	/** The owner's way in (ssh: installs the server), or joining a server someone else runs with a pairing link. */
-	mode = $state<"ssh" | "join">("ssh");
+	get mode(): "ssh" | "join" {
+		return crewOnboarding.draft.mode;
+	}
+	set mode(mode: "ssh" | "join") {
+		crewOnboarding.keep({ mode });
+	}
 	readonly progress = $derived(
 		stepProgress({ step: this.step, hasHost: this.hasHost, joining: this.mode === "join" }),
 	);
@@ -93,17 +99,17 @@ export class Onboarding {
 		this.finish();
 	});
 	get sshTarget(): string {
-		return crewOnboarding.address;
+		return crewOnboarding.draft.address;
 	}
 	set sshTarget(address: string) {
-		crewOnboarding.address = address;
+		crewOnboarding.keep({ address });
 	}
 	/** What the port field holds: a draft, so it can be emptied and retyped (a blank port is the default, 22). */
 	get portText(): string {
-		return crewOnboarding.port;
+		return crewOnboarding.draft.port;
 	}
 	set portText(port: string) {
-		crewOnboarding.port = port;
+		crewOnboarding.keep({ port });
 	}
 	/** The port the form means: 22 for a blank field, NaN for one that is not a port (see `portInvalid`). */
 	get sshPort(): number {
@@ -117,7 +123,12 @@ export class Onboarding {
 	}
 	readonly portInvalid = $derived(Number.isNaN(this.sshPort));
 	/** Opt-in: also install the capture browsers (`atlas crew install --browsers`). Off for a first install. */
-	browsers = $state(false);
+	get browsers(): boolean {
+		return crewOnboarding.draft.browsers;
+	}
+	set browsers(browsers: boolean) {
+		crewOnboarding.keep({ browsers });
+	}
 	/** The user's `~/.ssh/config` servers, for the picker above the address field. */
 	sshHosts = $state<SshHost[]>([]);
 	install = $state<InstallProgress>(initialInstallProgress());
@@ -133,7 +144,14 @@ export class Onboarding {
 	 */
 	browsersFailure = $state<string | null>(null);
 	/** Host key of the crew server launched in this onboarding; the first crewmate is created there. */
-	launchedNow = $state("");
+	private launched = $state("");
+	get launchedNow(): string {
+		return this.launched;
+	}
+	set launchedNow(key: string) {
+		this.launched = key;
+		crewOnboarding.keep({ server: key });
+	}
 	fieldShake = $state(false);
 	/** Sign in with the key (the default when there is one) or, once, with the account password. */
 	method = $state<SignInMethod>("key");
@@ -141,7 +159,12 @@ export class Onboarding {
 	/** The account password of the SSH user: held while the form is open, sent once, never stored. */
 	sshPassword = $state("");
 	/** The private key file the user picked; "" lets ssh find it (`~/.ssh/config`, the default names). */
-	identity = $state("");
+	get identity(): string {
+		return crewOnboarding.draft.identity;
+	}
+	set identity(identity: string) {
+		crewOnboarding.keep({ identity });
+	}
 	/** The key ssh will sign in with for the address typed, or null when there is none. */
 	key = $state<KeyLookup["key"]>(null);
 	readonly hasKey = $derived(this.key !== null);
@@ -292,11 +315,10 @@ export class Onboarding {
 	/** The pause that lets a picked engine card show as selected before the step moves on. */
 	private holdTimer: ReturnType<typeof setTimeout> | undefined;
 
-	constructor(
-		private readonly ondone: () => void,
-		start: OnboardingStep = INITIAL_STEP,
-	) {
+	constructor(start: OnboardingStep = INITIAL_STEP) {
 		this.step = start;
+		// A server added before the app was closed still waits for its engine.
+		this.launched = crewOnboarding.draft.server;
 	}
 
 	// ─── navigation ───────────────────────────────────────────────────────────
@@ -323,25 +345,47 @@ export class Onboarding {
 		if (prev) this.step = prev;
 	};
 
-	/** The overlay is gone (finished, skipped, replaced): nothing it started stays running. */
+	/** The flow is over: nothing it started on screen stays running. */
 	dispose() {
 		this.clearHold();
 		this.endSignin();
 	}
 
-	finish = () => {
-		this.dispose();
+	/**
+	 * It went off screen: the pause and the sign-in terminal (which needs the person) end and the passwords are
+	 * forgotten. An install goes on, and everything else is there on the way back.
+	 */
+	park() {
+		this.clearHold();
+		this.closeSignin();
+		this.sshPassword = "";
+		this.sudoPassword = "";
+	}
+
+	private seen() {
 		try {
 			localStorage.setItem(SEEN_KEY, "1");
 		} catch {
 			/* private browsing */
 		}
-		// The server is added: the next one starts blank.
-		if (this.launchedNow) {
-			this.sshTarget = "";
-			this.portText = "22";
-		}
-		this.ondone();
+	}
+
+	/** Skip, Cancel, Esc, "Continue in background": off screen, with nothing lost. */
+	leave = () => {
+		// Nothing is left to do on a server whose engine answers.
+		if (this.step === "ready" && this.engineReady) return this.finish();
+		this.seen();
+		this.park();
+		crewOnboarding.open = false;
+		// Nothing typed and nothing added: the next opening looks for the key and the servers again.
+		if (!pendingSetup()) crewOnboarding.flow = null;
+	};
+
+	/** Done: the server is ready (or joined), so the next setup starts blank. */
+	finish = () => {
+		this.seen();
+		this.dispose();
+		crewOnboarding.discard();
 	};
 
 	// ─── connect step ─────────────────────────────────────────────────────────
@@ -788,4 +832,40 @@ export class Onboarding {
 		if (this.selectedEngine) crewNav.openRecruit({ hostKey: this.launchedKey, agent: this.selectedEngine });
 		this.finish();
 	}
+}
+
+/**
+ * The flow an opening of the setup shows: the one left unfinished, or a new one. "Add a crew server" after one was
+ * added starts blank (that server is in the list already); while one installs it shows that install.
+ */
+export function setupFlow(): Onboarding {
+	const { start, mode, server } = crewOnboarding;
+	crewOnboarding.start = null;
+	crewOnboarding.mode = null;
+	crewOnboarding.server = "";
+	let flow = crewOnboarding.flow;
+	if (start === "connect" && crewOnboarding.draft.server && !flow?.installRunning) {
+		flow?.dispose();
+		flow = null;
+		crewOnboarding.keep({ address: "", port: "22", identity: "", server: "" });
+	}
+	if (server) crewOnboarding.keep({ server });
+	else if (!crew.servers.some((h) => h.key === crewOnboarding.draft.server))
+		crewOnboarding.keep({ server: "" });
+	if (!flow) {
+		const first = start ?? (crewOnboarding.draft.server ? "engine" : "connect");
+		// A root of its own: the flow outlives the screen that first drew it, and its derived values with it.
+		$effect.root(() => {
+			flow = new Onboarding(first);
+		});
+		crewOnboarding.flow = flow!;
+	} else if (!flow.installRunning && (start === "intro" || start === "engine")) {
+		if (server) flow.launchedNow = server;
+		flow.step = start;
+	}
+	if (mode && !flow!.installRunning) flow!.mode = mode;
+	// The dialog has no tour: a wizard left on it resumes at the server form.
+	if (crewOnboarding.shape === "dialog" && (flow!.step === "intro" || flow!.step === "how"))
+		flow!.step = "connect";
+	return flow!;
 }

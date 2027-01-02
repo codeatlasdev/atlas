@@ -1,10 +1,11 @@
-<!-- The crew setup as "Add a crew server" opens it, each time: at the step that asks for the server. -->
+<!-- The crew setup as it opens: "Add a crew server" (the dialog) or the first run (the wizard). -->
 <script lang="ts">
-	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
-	import CrewOnboarding from "#lib/crew/onboarding/CrewOnboarding.svelte";
+	import { crewOnboarding, type OnboardingStart } from "#lib/crew/crewOnboarding.svelte.ts";
+	import SetupHost from "#lib/crew/onboarding/SetupHost.svelte";
 
-	let { ondone }: { ondone: () => void } = $props();
-	crewOnboarding.start = "connect";
+	let { at = "connect" }: { at?: OnboardingStart } = $props();
+	// svelte-ignore state_referenced_locally
+	crewOnboarding.openAt(at);
 </script>
 
-<CrewOnboarding {ondone} />
+{#if crewOnboarding.open}<SetupHost />{/if}

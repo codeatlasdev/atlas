@@ -3,6 +3,8 @@
 	"crew_onboarding_atlas_crew_setup": "Configuração do Atlas Crew",
 	"crew_onboarding_check_again": "Verificar novamente",
 	"crew_onboarding_connecting": "Conectando…",
+	"crew_onboarding_dialog_background": "Continuar em segundo plano",
+	"crew_onboarding_dialog_later": "Terminar depois",
 	"crew_onboarding_docs": "Documentação",
 	"crew_onboarding_key_label_claude": "Chave de API da Anthropic (opcional)",
 	"crew_onboarding_key_label_codex": "Chave de API da OpenAI",

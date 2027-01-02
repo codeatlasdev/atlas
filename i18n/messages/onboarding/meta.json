@@ -67,6 +67,26 @@
 	"onboarding_flow_stack_rust": {
 		"description": "Small label of a found project detected as a Rust project."
 	},
+	"onboarding_help_agents_body": "Help text of the Agents view",
+	"onboarding_help_board_body": "Help text of the crew board",
+	"onboarding_help_channel_body": "Help text of a channel",
+	"onboarding_help_checklist_row": "Help dialog row that shows the getting started checklist",
+	"onboarding_help_computers_body": "Help text of Computers and servers",
+	"onboarding_help_crew_body": "Help text of a crewmate's chat",
+	"onboarding_help_crew_title": "Help title: a crewmate's chat",
+	"onboarding_help_docs_row": "Help dialog row that opens the docs page of the current screen",
+	"onboarding_help_file_body": "Help text of an open file",
+	"onboarding_help_file_title": "Help title: a file open in the main area",
+	"onboarding_help_here": "Heading of the Help dialog section about the current screen",
+	"onboarding_help_more": "Heading of the Help dialog list of other help",
+	"onboarding_help_organization_body": "Help text of the organization view",
+	"onboarding_help_overview_body": "Help text of the project page",
+	"onboarding_help_overview_title": "Help title: a project's page",
+	"onboarding_help_project_body": "Help text of the project workbench",
+	"onboarding_help_project_title": "Help title: a project's terminals and files",
+	"onboarding_help_report_note": "Note under Report a problem",
+	"onboarding_help_report_row": "Help dialog row that opens a prefilled issue on GitHub",
+	"onboarding_help_server_body": "Help text of a crew server's pages",
 	"onboarding_help_settings_checklist_label": {
 		"description": "Label of the checklist row in Settings."
 	},
@@ -100,9 +120,18 @@
 	"onboarding_help_settings_tour_label": {
 		"description": "Label of the guided tour row in Settings, and accessible name of the tour dialog."
 	},
+	"onboarding_help_shortcuts_row": "Help dialog row that opens the shortcut sheet",
+	"onboarding_help_waiting_body": "Help text of the Waiting for you view",
 	"onboarding_hero_skip_for_now": {
 		"description": "Button that leaves the first-run deck and the empty-state welcome without adding a project."
 	},
+	"onboarding_pending_discard": "Button that forgets an unfinished server setup",
+	"onboarding_pending_draft": "State of an unfinished server setup",
+	"onboarding_pending_engine": "State of an unfinished server setup",
+	"onboarding_pending_failed": "State of an unfinished server setup",
+	"onboarding_pending_installing": "State of an unfinished server setup",
+	"onboarding_pending_resume": "Button that goes back to an unfinished server setup",
+	"onboarding_pending_title": "Title of the row that resumes an unfinished server setup",
 	"onboarding_phases_add_a_folder": {
 		"description": "Secondary button: opens a folder picker to add one project."
 	},

@@ -70,6 +70,8 @@ Requirements:
 
 ### Add a crew server in Atlas Desktop
 
+The form is a dialog over the app. **Cancel** or Esc takes you back to where you were and keeps what you typed and chose (never a password). While it installs, **Continue in background** closes it and the install goes on. An unfinished setup is listed, with **Resume** and **Discard**, on **Computers and servers**, in Help and on the getting-started checklist.
+
 Atlas Desktop does the same on macOS, Linux and Windows, from one form (address and port, or a server picked from `~/.ssh/config`) with the sign-in method chosen up front:
 
 - **SSH key** (the default when this computer has one). The form shows the key `ssh` will use for that address (`ssh -G`: a `~/.ssh/config` alias has its own) and **Choose another…** opens a file picker for any private key; picking `id_work.pub` means `id_work`. The key is passed as `-i … -o IdentitiesOnly=yes` to every ssh call of the install (`atlas crew install --identity <key>`, also on `atlas crew browsers install|status`), and it is kept in `crew-servers.json` (`identity`, a path, never the key) so the tunnel, the mobile relay and Settings use the same one after a restart. A key without its `.pub` works: the public key is derived from it (`ssh-keygen -y`).

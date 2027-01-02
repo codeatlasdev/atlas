@@ -19,13 +19,21 @@ tauriMock("@tauri-apps/api/core", () => ({
 tauriMock("@tauri-apps/api/event", () => ({ listen: async () => () => {} }));
 const uiKit = await import("../../../../test/uiKit.ts");
 await uiKit.installUiKit();
-await uiKit.useRealKit("Checkbox", "CopyButton", "Button", "TextField", "ToggleGroup/SegmentedControl");
+await uiKit.useRealKit(
+	"Checkbox",
+	"Dialog",
+	"CopyButton",
+	"Button",
+	"TextField",
+	"ToggleGroup/SegmentedControl",
+);
 
 const { flushSync, mount, unmount, tick } = await import("svelte");
-const { default: CrewOnboarding } = await import("./CrewOnboarding.svelte");
+const { default: SetupHost } = await import("./SetupHost.svelte");
 const { crewOnboarding } = await import("#lib/crew/crewOnboarding.svelte.ts");
 const { crew } = await import("#lib/stores/crew.svelte.ts");
 const { inLocale } = await import("../../../../test/locale.ts");
+const { until } = await import("../../../../test/until.ts");
 
 let done: (() => void) | undefined;
 afterEach(() => {
@@ -45,13 +53,15 @@ async function connectScreen() {
 	// The first run: no crew server yet (the store is shared by every test file of the process).
 	crew.servers = [{ key: "", name: "This computer", crewmates: [], ok: true, conn: "ok" }];
 	window.__atlas = {};
+	crewOnboarding.discard();
+	crewOnboarding.openAt("intro");
 	crewOnboarding.start = "connect";
 	const target = document.createElement("div");
 	document.body.append(target);
-	const app = flushSync(() => mount(CrewOnboarding, { target, props: { ondone: () => {} } }));
+	const app = flushSync(() => mount(SetupHost, { target }));
 	done = () => (unmount(app), target.remove());
+	await until(() => document.querySelector('[data-testid="crew-onboarding"]'), "the wizard is up");
 	await settle();
-	// The overlay moves itself to <body>.
 	return { ob: window.__atlas.crewOb, el: document.querySelector('[data-testid="crew-onboarding"]') };
 }
 

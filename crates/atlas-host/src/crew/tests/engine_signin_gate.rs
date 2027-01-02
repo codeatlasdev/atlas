@@ -118,6 +118,45 @@ async fn a_task_on_an_engine_that_is_not_signed_in_ends_at_once_and_never_starts
     client.call("shutdown", json!({})).await.ok();
 }
 
+/// What `crew_engine_status` says would stop the next task of `id`.
+async fn blocked(client: &crate::HostClient, id: &str) -> Value {
+    client
+        .call("crew_engine_status", json!({"ready_for": id}))
+        .await
+        .unwrap()["blocked"]
+        .clone()
+}
+
+// A person is told before a message is sent (#1543), by the check the task itself meets: a crewmate with a key of its
+// own is not stopped there, so nothing is said of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_would_stop_the_next_task_is_known_before_it_is_sent() {
+    let _g = lock_agent_bin().await;
+    let tmp = tempfile::tempdir().unwrap();
+    status_omp(tmp.path());
+    let _path = engine_login::TestPath::set(tmp.path().join("bin"));
+    let client = daemon(&tmp.path().join("hostd")).await;
+    engine_login::TEST_GATE.set(Some(true));
+    let id = omp_crewmate(&client).await;
+    assert_eq!(blocked(&client, &id).await, "needs_signin");
+
+    client
+        .call(
+            "crewmate_secret_set",
+            json!({"id": id, "key": "OPENROUTER_API_KEY", "value": "sk-own", "mode": "env"}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(blocked(&client, &id).await, Value::Null);
+
+    std::fs::write(tmp.path().join("signed-in"), "x").unwrap();
+    let other = omp_crewmate(&client).await;
+    assert_eq!(blocked(&client, &other).await, Value::Null);
+
+    engine_login::TEST_GATE.set(None);
+    client.call("shutdown", json!({})).await.ok();
+}
+
 // An engine that is not on the server at all is its own code, with the same promise.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_task_on_an_engine_that_is_not_installed_ends_at_once_with_its_own_code() {

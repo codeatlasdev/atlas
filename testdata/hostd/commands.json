@@ -700,6 +700,7 @@
         "account",
         "crewmate",
         "engine",
+        "ready_for",
         "refresh"
       ],
       "required": []

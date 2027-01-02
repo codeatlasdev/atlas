@@ -789,7 +789,11 @@ pub(crate) async fn handle(hub: &Hub, cmd: HostCmd) -> Result<Value, String> {
             crewmate,
             engine,
             account,
+            ready_for,
         } => {
+            if let Some(id) = ready_for {
+                return engine_accounts::pick::blocked(hub, &id).await;
+            }
             engine_login::status(
                 hub,
                 refresh,

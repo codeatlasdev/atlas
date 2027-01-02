@@ -2188,6 +2188,9 @@ pub enum HostCmd {
         engine: Option<String>,
         #[serde(default)]
         account: Option<String>,
+        /// A crewmate: answer only whether its next task could start now (`blocked`), by the check that task meets.
+        #[serde(default)]
+        ready_for: Option<String>,
     },
     /// One turn of recruiting a crewmate, spoken by the crewmate being recruited (`crew::recruit`): `agent`'s engine
     /// reads the conversation (`history`, oldest first, the last line the person's new message), what is settled

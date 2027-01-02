@@ -2,7 +2,7 @@
 title: "Atlas Crew"
 description: "Rode agentes de IA com nome (crewmates) 24 horas por dia no seu próprio servidor Linux, pelo Atlas Desktop, pelo celular, pelo Telegram ou por um webhook."
 source: crew.md
-source_sha: 26c6fdf701c942c2d8b755a0faec6aafa38445e4
+source_sha: 6071bbd9e99b6d310acad76aab90ff1153230761
 translation: machine
 ---
 
@@ -226,7 +226,7 @@ O `PATH` da unit já inclui `~/.atlas/bin`, `~/.bun/bin`, `~/.local/bin`, `~/.op
 
 ### Entrar pelo celular
 
-Sem nenhum PC ligado, um celular pareado com o crew server autentica um engine por conta própria (Configurações do Crew → **Engine sign-in**, ou **Sign in here** em um card "Sign in to …"). `crew_engine_login {engine}` abre um terminal como usuário crew que roda só o comando de login desse engine, e `crew_engine_status {refresh?}` informa por engine `signed_in`, `needs_signin`, `not_installed` ou `unknown`:
+Sem nenhum PC ligado, um celular pareado com o crew server autentica um engine por conta própria (Configurações do Crew → **Engine sign-in**, ou **Sign in here** em um card "Sign in to …"). `crew_engine_login {engine}` abre um terminal como usuário crew que roda só o comando de login desse engine, e `crew_engine_status {refresh?}` informa por engine `signed_in`, `needs_signin`, `not_installed` ou `unknown` (com `ready_for: <crewmate>` ele responde `{blocked}`: o que impediria a próxima tarefa daquele crewmate, ou null):
 
 | Engine | Terminal de login | Verificação de status (rode como usuário crew) | Um login expirado aparece como |
 |---|---|---|---|

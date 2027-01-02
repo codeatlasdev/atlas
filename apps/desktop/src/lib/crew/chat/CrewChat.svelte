@@ -51,7 +51,15 @@
 	import HeldVoice from "./HeldVoice.svelte";
 	import { heldCalls, waitingCards } from "./heldCalls.ts";
 	import DictateButton from "./DictateButton.svelte";
-	import { engineIdOf, engineLabel, setupCardFor } from "./engineSetup.ts";
+	import {
+		type EngineSetup,
+		engineIdOf,
+		engineLabel,
+		engineSetupOf,
+		setupBefore,
+		setupCardFor,
+	} from "./engineSetup.ts";
+	import EngineSetupCard from "./EngineSetupCard.svelte";
 	import { holdMic } from "./dictationKeys.ts";
 	import DictationStatus from "./DictationStatus.svelte";
 	import FirstTasks from "./FirstTasks.svelte";
@@ -290,6 +298,29 @@
 		},
 	};
 
+	// ─── an engine that cannot start a task ───
+	/** Asked when the chat opens and again when its newest task moves. A task that failed for it has the card itself. */
+	const question = $derived.by(() => {
+		const newest = tasks.reduce<CrewmateTask | undefined>((a, b) => (a && a.ts > b.ts ? a : b), undefined);
+		if (!online || blocked || newest?.state === "running" || (newest && engineSetupOf(newest)))
+			return undefined;
+		return [hostKey, crewmate.id, engineIdOf(crewmate), newest?.id, newest?.state].join("\n");
+	});
+	let found = $state<{ of: string; kind?: EngineSetup | undefined }>();
+	const mate = $derived([hostKey, crewmate.id, engineIdOf(crewmate)].join("\n"));
+	const lacks = $derived(question !== undefined && found?.of === mate ? found.kind : undefined);
+	$effect(() => {
+		if (question === undefined) return;
+		let live = true;
+		const of = untrack(() => mate);
+		untrack(() => setupBefore(hostKey, crewmate)).then(
+			(kind) => live && (found = { of, kind }),
+			// Not known: the task says it if it is so.
+			() => {},
+		);
+		return () => (live = false);
+	});
+
 	// ─── engine and effort ───
 	let engines = $state<string[]>([]);
 	$effect(() => {
@@ -449,6 +480,11 @@
 {/snippet}
 
 {#snippet above()}
+	{#if lacks}
+		<div class="lacks" role="status">
+			<EngineSetupCard before={lacks} {crewmate} {hostKey} {chat} onready={() => (found = undefined)} />
+		</div>
+	{/if}
 	{#if chat.followUp}
 		<div class="following" data-following>
 			<span>{m.crew_chat_composer_following_up({ task: chat.followUp.label })}</span>
@@ -496,6 +532,10 @@
 	.held {
 		font-size: 12px;
 		color: color-mix(in oklab, var(--ca-semantic-warning) 80%, var(--ca-text-primary));
+	}
+	.lacks {
+		min-width: 0;
+		padding: 2px 6px 6px;
 	}
 	.following {
 		display: flex;

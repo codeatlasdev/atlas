@@ -19,7 +19,8 @@ async fn a_terminal_agent_in_a_channel_answers_into_its_thread() {
         rig.typed("b").contains(NUDGE).then_some(())
     })
     .await;
-    let (_, inbox) = rig.agent_cli(&b, "inbox").await;
+    // Read with the tool: no command typed by the agent.
+    let inbox = rig.tool(&b, "atlas_agent_inbox", json!({})).await;
     let said = inbox["say"][0].as_str().unwrap();
     let reply = said.rsplit_once("atlas agent reply ").unwrap().1;
     let message = reply.split_whitespace().next().unwrap();
@@ -40,6 +41,11 @@ async fn a_terminal_agent_in_a_channel_answers_into_its_thread() {
         (&json!(B), &json!("@work-claude yes")),
         "{v}"
     );
+    // The line typed into `a` for the post: typed over it, the command below would not be a command.
+    until("nudge of the one that asked", async || {
+        rig.typed("a").contains(NUDGE).then_some(())
+    })
+    .await;
     let (_, inbox) = rig.agent_cli(&a, "inbox").await;
     assert!(
         inbox["say"][0]

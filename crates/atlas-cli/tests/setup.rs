@@ -121,6 +121,9 @@ impl Sandbox {
                 .env("CLAUDE_CONFIG_DIR", &self.claude)
                 .env("CODEX_HOME", &self.codex)
                 .env_remove("XDG_CONFIG_HOME")
+                // The person running the tests may be inside Atlas.
+                .env_remove("ATLAS_PANE_KEY")
+                .env_remove("ATLAS_CHAT_ID")
                 .env("OMP_FAKE_LOG", &self.omp_log)
                 .env("OMP_FAKE_STATE", &self.omp_state)
                 .env("PATH", path),
@@ -137,6 +140,8 @@ impl Sandbox {
             .args(["hook", harness, event])
             .current_dir(&self.home)
             .env("HOME", &self.home)
+            .env_remove("ATLAS_PANE_KEY")
+            .env_remove("ATLAS_CHAT_ID")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

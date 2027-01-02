@@ -2,7 +2,7 @@
 name: atlas
 description: Work inside a project that has an atlas.yaml. Check service status, read and search logs, restart services, run actions, choose service ports, and edit atlas.yaml through the atlas MCP tools or the .logs/ files. Use when debugging a dev environment, when a service is failing, not ready or hits EADDRINUSE, when adding a service or port, when you need the localhost URL of a service, when the user mentions atlas, atlas dev, atlas.yaml, .logs, or service ports, or before touching anything that starts dev servers.
 metadata:
-  version: "3.5.0"
+  version: "3.6.0"
 ---
 
 # Atlas: working in an Atlas project
@@ -52,7 +52,7 @@ Atlas boots a project's dev stack from `atlas.yaml` (services in dependency orde
 | `atlas_chat_list` / `atlas_chat_read` / `atlas_chat_models` | `cwd?` / `conversation`, `last?` / `cwd?`, `refresh?` | no (needs `atlas hostd`): the project chats of the other coding agents |
 | `atlas_chat_send` / `atlas_chat_tell` / `atlas_chat_queue` / `atlas_chat_stop` | `conversation`, `text`, `client_id?` / `op?` / `dry_run?` | no (needs `atlas hostd`): drives them, spending the person's tokens; only when asked. Permission requests are the person's: no tool answers them |
 | `atlas_agents` / `atlas_agent_read` | none / `who` | no (needs `atlas hostd`): the other agents and what one said last |
-| `atlas_agent_send` / `atlas_agent_ask` / `atlas_agent_reply` | `to`, `text` / `wait_seconds?` / `id` | no (needs `atlas hostd`): a message to another agent; see "Other agents" |
+| `atlas_agent_send` / `atlas_agent_ask` / `atlas_agent_reply` / `atlas_agent_inbox` | `to`, `text` / `wait_seconds?` / `id` / none | no (needs `atlas hostd`): a message to another agent, and those sent to you; see "Other agents" |
 | `atlas_estimate` | `action` or `command`, `label?`, `inputs?`, `outputs?`, `env?`, `tools?` | no: `{runs, median_ms, p90_ms, would_hit, saved_ms, key, run_with, note, queue}`, expected duration from recorded runs, whether an identical run is cached right now, and the heavy-queue load; runs nothing |
 | `atlas_crew_dry_run` | `crewmate`, `replay`, `policy?`, `triggers?`, `events?`, `origin?`, `prompt?`, `dir?` | no: the report of `atlas crew dry-run --json` (what the crew server would decide, per event and per tool call, with each step's answer before your change); starts no agent, spends nothing, writes nothing in the hostd directory. Use it after editing a Crew policy or trigger |
 | `atlas_last_result` | `name`, `project?` | no (machine-wide): `{name, command, project, key, hit, exit, duration_ms, at, log_tail, saved_ms?}`, the last outcome of a cached task, action or command |
@@ -115,6 +115,10 @@ Prefer doing it yourself through MCP (`atlas_up`, `atlas_reload`, `atlas_restart
 ## Other agents
 
 Other coding agents may be working on this computer: `atlas_agents` (or `atlas agent ls`) lists them by name, with what each does now.
+
+- **Reach them through Atlas, not your engine's own messaging** (omp's `agent://<pid>`, Claude Code's `SendMessage` to another session): those skip the person and Atlas's rules. Your engine's messaging stays right for your own subagents.
+- A message that arrives needs no command: it comes with your next tool result or prompt. Told one is waiting and see none: `atlas_agent_inbox`.
+- Talk as long and as much as the work takes. A burst or the same text again is only delivered later.
 
 - Write to one (`atlas_agent_send`, `atlas_agent_ask`, `atlas agent send|ask`) when it changes what that agent does: you both touch the same files, main is red, you need an answer only it has, or your person asked you to.
 - Do not write to say hello, thank, acknowledge, repeat or report progress. Put anything long in a file and send its path.

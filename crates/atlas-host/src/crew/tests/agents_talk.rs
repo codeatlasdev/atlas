@@ -846,7 +846,8 @@ async fn my_crew_on_a_server_sees_what_i_do_here_and_we_talk() {
     until(
         "the receipt",
         || rig.mail(),
-        |m| said(m, note).iter().all(|m| m["state"] != "waiting"),
+        // The same words written again are held for a while, so only the first is waited for.
+        |m| said(m, note)[0]["state"] != "waiting",
     )
     .await;
 
@@ -872,11 +873,11 @@ async fn my_crew_on_a_server_sees_what_i_do_here_and_we_talk() {
         |e| e.as_ref().is_some_and(|e| e["state"] == "working"),
     )
     .await;
-    assert_eq!(
-        said(&mac.mail().await, note).len(),
-        1,
-        "{:?}",
-        mac.mail().await
+    let mail = mac.mail().await;
+    let ids: Vec<&Value> = said(&mail, note).iter().map(|m| &m["id"]).collect();
+    assert!(
+        ids.iter().enumerate().all(|(i, id)| !ids[..i].contains(id)),
+        "{mail:?}"
     );
 }
 

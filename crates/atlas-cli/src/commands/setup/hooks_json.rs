@@ -67,8 +67,9 @@ const COMMON: [Registration; 6] = [
     reg(Event::PermissionRequest, "PermissionRequest", None),
 ];
 const CODEX_ONLY: [Registration; 1] = [reg(Event::Guard, "PreToolUse", Some(CODEX_GUARD))];
-const CLAUDE_ONLY: [Registration; 4] = [
+const CLAUDE_ONLY: [Registration; 5] = [
     reg(Event::Guard, "PreToolUse", Some(CLAUDE_GUARD)),
+    reg(Event::PeerMessage, "PreToolUse", Some("SendMessage")),
     reg(Event::Notification, "Notification", None),
     reg(Event::StopFailure, "StopFailure", None),
     reg(Event::SessionEnd, "SessionEnd", None),
@@ -396,7 +397,7 @@ mod tests {
         assert_eq!(v["model"], "opus");
         assert_eq!(v["hooks"]["Stop"][0]["hooks"][0]["command"], "echo stop");
         let pre = v["hooks"]["PreToolUse"].as_array().unwrap();
-        assert_eq!(pre.len(), 3);
+        assert_eq!(pre.len(), 4);
         assert_eq!(pre[0]["hooks"][0]["command"], "echo mine");
         assert_eq!(pre[1]["matcher"], "Bash");
         // The tools that write files reach the guard too.
@@ -425,7 +426,7 @@ mod tests {
             "atlas hook claude-code pre-tool-use 2>/dev/null || true"
         );
         // Only the guard's own group is added.
-        assert_eq!(v["hooks"]["PreToolUse"].as_array().unwrap().len(), 2);
+        assert_eq!(v["hooks"]["PreToolUse"].as_array().unwrap().len(), 3);
     }
 
     #[test]

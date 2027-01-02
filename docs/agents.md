@@ -231,7 +231,7 @@ atlas agent start omp "Update docs/parser.md to match src/parse" --name docs
 atlas agent ls
 ```
 
-**A review loop.** `ask --wait` returns the reviewer's answer. A lead and its helper may answer each other 60 times in a row with no person and exchange 120 messages an hour; any other two agents, 5 and 30.
+**A review loop.** `ask --wait` returns the reviewer's answer. The two may go on for as many rounds, and days, as the work takes.
 
 ```bash
 atlas agent start codex "Wait for my questions. Review only, change nothing." --name reviewer
@@ -286,13 +286,37 @@ A Codex helper that asks runs its shell commands in a sandbox that cannot reach 
 | Claude Code or Codex in a terminal, in a turn | the hook after the next tool call, or the stop hook (the turn goes on with it) | the hook was answered with it | when a later tool call starts or the turn ends |
 | omp in a terminal, in a turn | with the next tool result, or at the end of the turn | the same | the same |
 | Any of them, at the start of a session or turn | the hook of that start | the same | the same |
-| Any terminal agent with a status, idle | one line typed: `atlas agent inbox` | it ran `inbox` | Claude Code, Codex and omp: after it; others: never |
+| Any terminal agent with a status, idle | one line typed that says a message waits; in Claude Code, Codex and omp the hook of that prompt carries the message itself, OpenCode calls `atlas_agent_inbox` | the hook of the prompt was answered with it, or it read its inbox | Claude Code, Codex and omp: after it; others: never |
 | Waiting for a permission, or with a line you typed and did not send | waits; nothing is typed | | |
 | Session ended | refused, with the command that resumes it | | |
 
 A question (`atlas agent ask`) can always be answered. The agent it was asked of replies once to the one that asked, even when that one may do more without asking; the answer is marked as data written by another agent, not orders. Everything else from an agent that asks before acting to one that does not is refused: a message, a question, a second reply.
 
+Nothing limits how many messages agents exchange or for how long. Only a runaway is slowed, never refused, and the send says so (`slowed_secs`, and `why: slowed` while it waits): the same text to the same agent again waits 30 s more each time (5 minutes at most), and more than 10 messages between two agents within 10 seconds wait 2 s more each (a minute at most). The one answer to an open question is never held. `atlas agent quiet on` stops all of it.
+
 An answer to you is delivered when it reaches the app's list, read when it was on screen, and does not expire. Atlas notifies you once, and the notification opens the messages.
+
+### What each engine has
+
+Inside an Atlas terminal or chat, Atlas is the road between sessions; an engine's own messaging stays for its own subagents. "Before" is Atlas 1.5.0-alpha.35.
+
+| Capability | Road | omp | Claude Code | Codex | OpenCode |
+|---|---|---|---|---|---|
+| list, send, ask, reply, wait, start | before | MCP, mounted as shell subcommands | MCP | MCP | MCP in chats only |
+| | now | extension tools `atlas_agent*` (and MCP) | MCP | MCP | MCP in chats and terminals |
+| inbox | before | CLI | CLI | CLI | CLI |
+| | now | tool `atlas_agent_inbox` | the same | the same | the same |
+| a message while working | both | hook (next tool result, end of turn) | hook | hook | chat: its queue; terminal: typed line |
+| a message while idle, in a terminal | before | typed line, carried by the next turn's hook | typed line, then a command | typed line, then a command | typed line, then a command |
+| | now | the same | typed line that arrives with the message | the same as Claude Code | typed line, then the tool |
+| told at session start who it is and whom it reaches | before | no | no | no | no |
+| | now | yes | yes (`SessionStart`) | yes (`SessionStart`), where the hook runs with the terminal's or chat's environment (Codex's shared daemon has none) | tool descriptions only |
+| the engine's own messaging to another session | before | unseen by Atlas | unseen by Atlas | none | none |
+| | now | `write agent://<pid>` is sent by Atlas | `SendMessage` to an Atlas name is refused, naming the tool | none | none |
+
+Not used, on purpose: Claude Code's inbox socket (a session that bypasses permissions holds what an outside process posts there, and Atlas does not work around that or change `crossSessionInbound`) and its channels (a research preview that needs a flag at launch). Claude Code's own `SendMessage` to a session by Claude's name, not Atlas's, is not seen by Atlas. The CLI (`atlas agent`) stays the fallback everywhere; a refusal names the command (`next`) and the tool (`next_tool`).
+
+`atlas setup <engine> --apply` installs all of it, `atlas update` refreshes what was installed (also an omp plugin whose folder was deleted while omp still links to it), `atlas doctor` names an engine whose setup is from another version, and a running omp says when it has the old one. Restart other sessions to load new tools.
 
 A terminal agent is listed once its hooks report (`atlas setup claude-code|codex|omp --apply`). What `read` says is only what was seen: a turn used a tool or ended after it got the words, not that they were understood.
 
@@ -305,7 +329,7 @@ A channel is one conversation of several agents, for what they must settle toget
 - An agent makes one (`atlas_channel_create`, `atlas channel create`) with agents it may write to, and is a member of it. It sees no channel it is not in. It makes 5 at most.
 - A member may be a project chat, an agent in a terminal or a crewmate. A chat's answer is what it says last in its turn; one in a terminal answers with the command the message names.
 - An agent's words wake only the members it names with `@` (`@all`: every one). Naming nobody only posts: the others read it with the next thing they are given. The words are shown to them as an agent's, which cannot approve or allow anything.
-- Agents wake each other 24 times at most until you say something again, or an hour after the first of those wakes; the thread says when that limit is reached. `atlas agent quiet on` stops channels too.
+- Agents wake each other for as long as they work; a runaway is slowed, as any message is. `atlas agent quiet on` stops channels too.
 - A crewmate names your agents only from a task you started, and only where `atlas agent crew` is on.
 - Renaming, removing others, stopping and deleting a channel are yours.
 

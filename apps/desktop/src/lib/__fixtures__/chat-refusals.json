@@ -2,53 +2,53 @@
   {
     "cmd": "chat_release",
     "reply": {
-      "id": 10,
-      "ok": false,
-      "error": "this is done on the computer the chat is on",
-      "code": "chat.forbidden",
       "args": {
-        "reason": "phone",
-        "next": "atlas chat list"
-      }
+        "next": "atlas chat list",
+        "reason": "phone"
+      },
+      "code": "chat.forbidden",
+      "error": "this is done on the computer the chat is on",
+      "id": 10,
+      "ok": false
     }
   },
   {
     "cmd": "chat_since",
     "reply": {
-      "id": 11,
-      "ok": false,
-      "error": "there is no such chat",
-      "code": "chat.unknown_conversation",
       "args": {
         "conversation": "0000",
         "next": "atlas chat list"
-      }
+      },
+      "code": "chat.unknown_conversation",
+      "error": "there is no such chat",
+      "id": 11,
+      "ok": false
     }
   },
   {
     "cmd": "chat_open",
     "reply": {
-      "id": 12,
-      "ok": false,
-      "error": "unknown project none",
-      "code": "chat.bad_folder",
       "args": {
         "next": "atlas chat open --agent <agent> --cwd <folder>"
-      }
+      },
+      "code": "chat.bad_folder",
+      "error": "unknown project none",
+      "id": 12,
+      "ok": false
     }
   },
   {
     "cmd": "chat_file_put",
     "reply": {
-      "id": 13,
-      "ok": false,
-      "error": "pieces go in order, from seq 0",
-      "code": "chat.bad_upload",
       "args": {
-        "upload": "f2",
+        "next": "atlas chat send <conversation> <text> --image <file>",
         "seq": 0,
-        "next": "atlas chat send <conversation> <text> --image <file>"
-      }
+        "upload": "f2"
+      },
+      "code": "chat.bad_upload",
+      "error": "pieces go in order, from seq 0",
+      "id": 13,
+      "ok": false
     }
   }
 ]

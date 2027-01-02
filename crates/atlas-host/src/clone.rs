@@ -106,11 +106,13 @@ pub(crate) fn samples() -> Vec<Coded> {
     ]
     .into_iter()
     .map(|code| {
-        Coded::new(
-            code,
-            json!({"path": "/work/shop", "detail": "fatal: sample"}),
-            "sample",
-        )
+        // The args each sentence uses.
+        let args = match code {
+            BAD_FOLDER | EXISTS | DENIED => json!({"path": "/work/shop"}),
+            FAILED => json!({"detail": "fatal: sample"}),
+            _ => json!({}),
+        };
+        Coded::new(code, args, "sample")
     })
     .collect()
 }

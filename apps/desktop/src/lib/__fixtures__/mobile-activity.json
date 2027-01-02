@@ -1,28 +1,28 @@
 [
   {
-    "ts": 1700000500,
-    "cmd": "agent_approve",
     "args": {
+      "allow": true,
       "pane": "a1",
-      "req": "r1",
-      "allow": true
-    }
+      "req": "r1"
+    },
+    "cmd": "agent_approve",
+    "ts": 1700000500
   },
   {
-    "ts": 1700000440,
-    "cmd": "pty_write",
     "args": {
-      "pty": "t1",
-      "data": "<4 bytes base64>"
-    }
+      "data": "<4 bytes base64>",
+      "pty": "t1"
+    },
+    "cmd": "pty_write",
+    "ts": 1700000440
   },
   {
-    "ts": 1700000380,
-    "cmd": "project_service",
     "args": {
       "id": "p1",
-      "service": "web",
-      "op": "restart"
-    }
+      "op": "restart",
+      "service": "web"
+    },
+    "cmd": "project_service",
+    "ts": 1700000380
   }
 ]

@@ -1,46 +1,46 @@
 {
-	"orphans": [
+	"dirs": [
 		{
-			"pid": 4242,
-			"start": 1700000000,
-			"name": "chrome",
-			"session": "s1",
-			"kind": "agent",
-			"label": "agent",
-			"project": "/work/app"
+			"bytes": 2048,
+			"cap_bytes": 4096,
+			"kind": "temp",
+			"orphaned": true,
+			"path": "/tmp/agent-1"
 		}
 	],
+	"freeable": {
+		"bytes": 2048,
+		"dirs_removed": 1,
+		"entries_removed": 0
+	},
 	"live": 2,
+	"orphans": [
+		{
+			"kind": "agent",
+			"label": "agent",
+			"name": "chrome",
+			"pid": 4242,
+			"project": "/work/app",
+			"session": "s1",
+			"start": 1700000000
+		}
+	],
 	"projects": [
 		{
-			"root": "/work/app",
-			"name": "app",
-			"target": 3221225472,
-			"node_modules": 536870912,
+			"indexed": [
+				"/work/app/target"
+			],
 			"logs": 1024,
+			"name": "app",
+			"node_modules": 536870912,
+			"root": "/work/app",
+			"target": 3221225472,
 			"worktrees": [
 				[
 					"feat",
 					1073741824
 				]
-			],
-			"indexed": [
-				"/work/app/target"
 			]
 		}
-	],
-	"dirs": [
-		{
-			"path": "/tmp/agent-1",
-			"kind": "temp",
-			"bytes": 2048,
-			"cap_bytes": 4096,
-			"orphaned": true
-		}
-	],
-	"freeable": {
-		"dirs_removed": 1,
-		"entries_removed": 0,
-		"bytes": 2048
-	}
+	]
 }

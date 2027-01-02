@@ -1,62 +1,74 @@
 {
-  "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
   "agent": "claude",
-  "cwd": "/var/folders/gt/ph8cyyg93vqfsz1hb9804fdw0000gn/T/.tmppe65y8/work",
-  "session_id": "6eb47372-5381-46d1-86ad-48c7a32e0d75",
-  "running": true,
-  "queued": 1,
-  "released": false,
-  "updated_ms": 1798881546712,
-  "title": "go",
-  "profile": {
-    "name": "Marina",
-    "look": {
-      "color": "blue",
-      "eyes": "round",
-      "hat": "none"
-    },
-    "instructions": "Be brief."
-  },
+  "asides": [],
+  "asks": [
+    {
+      "always": true,
+      "call_id": "toolu_0",
+      "id": "1798765078056-95341a77-715d-41d8-98b9-fd8b893da4e1",
+      "input": {
+        "command": "touch made.txt",
+        "description": "make a file"
+      },
+      "kind": "approval",
+      "rules": [
+        "Bash(touch made.txt)"
+      ],
+      "takes_reason": true,
+      "title": "make a file",
+      "tool": "Bash"
+    }
+  ],
   "capabilities": {
-    "steer": true,
     "approvals": true,
-    "questions": true,
+    "aside": true,
+    "effort": true,
+    "helpers": "relay",
     "images": true,
     "models": true,
-    "effort": true,
     "modes": true,
-    "terminal": true,
-    "aside": true,
-    "helpers": "relay"
+    "questions": true,
+    "steer": true,
+    "terminal": true
   },
+  "children": [
+    "chat:a63cfb49-9e76-a819-9630-576d0bf582ae"
+  ],
+  "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+  "cwd": "/var/folders/gt/ph8cyyg93vqfsz1hb9804fdw0000gn/T/.tmpcPRN6Y/work",
+  "draft": null,
   "options": {
+    "effort": null,
+    "efforts": [],
+    "menu": "52055484c5a3",
+    "mode": "default",
+    "model": null,
     "models": [
       {
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
         "id": "default",
         "label": "Default (recommended)",
-        "resolved": "claude-opus-5-6",
-        "efforts": [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max"
-        ]
+        "resolved": "claude-opus-5-6"
       },
       {
-        "id": "opus",
-        "label": "Opus",
-        "resolved": "claude-opus-5-6",
         "efforts": [
           "low",
           "medium",
           "high",
           "xhigh",
           "max"
-        ]
+        ],
+        "id": "opus",
+        "label": "Opus",
+        "resolved": "claude-opus-5-6"
       }
     ],
-    "efforts": [],
     "modes": [
       "manual",
       "acceptEdits",
@@ -64,11 +76,16 @@
       "auto",
       "dontAsk",
       "bypassPermissions"
-    ],
-    "effort": null,
-    "mode": "default",
-    "model": null,
-    "menu": "234b17f88fea"
+    ]
+  },
+  "profile": {
+    "instructions": "Be brief.",
+    "look": {
+      "color": "blue",
+      "eyes": "round",
+      "hat": "none"
+    },
+    "name": "Marina"
   },
   "queue": {
     "items": [
@@ -80,27 +97,10 @@
     "paused": false,
     "steering": []
   },
-  "draft": null,
-  "asides": [],
-  "asks": [
-    {
-      "title": "make a file",
-      "input": {
-        "command": "touch made.txt",
-        "description": "make a file"
-      },
-      "call_id": "toolu_0",
-      "takes_reason": true,
-      "always": true,
-      "rules": [
-        "Bash(touch made.txt)"
-      ],
-      "id": "1798881546299-95341a77-715d-41d8-98b9-fd8b893da4e1",
-      "tool": "Bash",
-      "kind": "approval"
-    }
-  ],
-  "children": [
-    "chat:b964d65d-a0b4-7246-92d1-cae2d51419a5"
-  ]
+  "queued": 1,
+  "released": false,
+  "running": true,
+  "session_id": "349aa6f8-ba21-44d6-8682-0f64a9fa21bc",
+  "title": "go",
+  "updated_ms": 1798765078543
 }

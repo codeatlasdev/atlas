@@ -1,194 +1,194 @@
 [
   {
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
     "ev": "agent_session",
-    "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
-    "rev": "a788c956f625d152-Idle"
+    "rev": "f2213420cf8b1b4e-Idle"
   },
   {
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
     "ev": "chat_run",
-    "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
-    "turn": "m1",
-    "seq": 1,
-    "gen": 1798881546298,
-    "ts": 1798881546,
     "event": {
-      "type": "phase",
-      "phase": "running"
+      "phase": "running",
+      "type": "phase"
     },
-    "prompt": {
-      "client_id": "m1",
-      "text": "go\n@\"/var/folders/gt/ph8cyyg93vqfsz1hb9804fdw0000gn/T/.tmppe65y8/hostd/chat/9a42568d-c787-7b36-c849-f7d9cad4f226/files/notes of today.txt\"",
-      "steer": false
-    },
+    "gen": 1798765078055,
     "pictures": [
       {
-        "state": "ready",
-        "hash": "945dba2847bc13365c1882827bd42bb2e3ecaa65ccb3d912d1afd4f97f05c068",
-        "media": "image/png",
-        "width": 1,
-        "height": 1,
+        "alt": "",
         "bytes": 70,
+        "hash": "945dba2847bc13365c1882827bd42bb2e3ecaa65ccb3d912d1afd4f97f05c068",
+        "height": 1,
+        "media": "image/png",
         "origin": "person",
-        "alt": ""
+        "state": "ready",
+        "width": 1
       }
-    ]
+    ],
+    "prompt": {
+      "client_id": "m1",
+      "steer": false,
+      "text": "go\n@\"/var/folders/gt/ph8cyyg93vqfsz1hb9804fdw0000gn/T/.tmpcPRN6Y/hostd/chat/9d6fc13a-280d-6e9f-79db-f8b68dc54938/files/notes of today.txt\""
+    },
+    "seq": 1,
+    "ts": 1798765078,
+    "turn": "m1"
   },
   {
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
     "ev": "chat_run",
-    "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
-    "turn": "m1",
-    "seq": 2,
-    "gen": 1798881546298,
-    "ts": 1798881546,
     "event": {
-      "type": "notice",
       "code": "message",
       "params": {
         "id": "m1",
         "state": "accepted"
-      }
-    }
+      },
+      "type": "notice"
+    },
+    "gen": 1798765078055,
+    "seq": 2,
+    "ts": 1798765078,
+    "turn": "m1"
   },
   {
-    "ev": "chat_run",
-    "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
-    "turn": "m1",
-    "seq": 5,
-    "gen": 1798881546298,
-    "ts": 1798881546,
-    "event": {
-      "type": "tool_started",
-      "call_id": "toolu_0",
-      "tool": "Bash",
-      "summary": "touch made.txt",
-      "verb": "run"
-    },
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
     "detail": {
       "input": {
         "command": "touch made.txt",
         "description": "make a file"
       }
-    }
+    },
+    "ev": "chat_run",
+    "event": {
+      "call_id": "toolu_0",
+      "summary": "touch made.txt",
+      "tool": "Bash",
+      "type": "tool_started",
+      "verb": "run"
+    },
+    "gen": 1798765078055,
+    "seq": 5,
+    "ts": 1798765078,
+    "turn": "m1"
   },
   {
-    "ev": "chat_run",
-    "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
-    "turn": "m1",
-    "seq": 6,
-    "gen": 1798881546298,
-    "ts": 1798881546,
-    "event": {
-      "type": "approval_held",
-      "req": "1798881546299-95341a77-715d-41d8-98b9-fd8b893da4e1",
-      "tool": "Bash",
-      "expires_at": 0
-    },
     "ask": {
-      "title": "make a file",
+      "always": true,
+      "call_id": "toolu_0",
+      "id": "1798765078056-95341a77-715d-41d8-98b9-fd8b893da4e1",
       "input": {
         "command": "touch made.txt",
         "description": "make a file"
       },
-      "call_id": "toolu_0",
-      "takes_reason": true,
-      "always": true,
+      "kind": "approval",
       "rules": [
         "Bash(touch made.txt)"
       ],
-      "id": "1798881546299-95341a77-715d-41d8-98b9-fd8b893da4e1",
+      "takes_reason": true,
+      "title": "make a file",
+      "tool": "Bash"
+    },
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+    "ev": "chat_run",
+    "event": {
+      "expires_at": 0,
+      "req": "1798765078056-95341a77-715d-41d8-98b9-fd8b893da4e1",
       "tool": "Bash",
-      "kind": "approval"
-    }
+      "type": "approval_held"
+    },
+    "gen": 1798765078055,
+    "seq": 6,
+    "ts": 1798765078,
+    "turn": "m1"
   },
   {
+    "chat": "a63cfb49-9e76-a819-9630-576d0bf582ae",
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
     "ev": "chat_run",
-    "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
-    "turn": "m1",
-    "seq": 8,
-    "gen": 1798881546298,
-    "ts": 1798881546,
     "event": {
-      "type": "child",
-      "id": "b964d65d-a0b4-7246-92d1-cae2d51419a5",
+      "agent": "omp",
+      "brief": "go",
+      "id": "a63cfb49-9e76-a819-9630-576d0bf582ae",
       "kind": "delegation",
       "name": "work/omp",
+      "state": "running",
       "title": "go",
-      "brief": "go",
-      "agent": "omp",
-      "state": "running"
+      "type": "child"
     },
-    "chat": "b964d65d-a0b4-7246-92d1-cae2d51419a5"
+    "gen": 1798765078055,
+    "seq": 8,
+    "ts": 1798765078,
+    "turn": "m1"
   },
   {
+    "conversation": "a63cfb49-9e76-a819-9630-576d0bf582ae",
     "ev": "chat_run",
-    "conversation": "b964d65d-a0b4-7246-92d1-cae2d51419a5",
-    "turn": "d1",
-    "seq": 4,
-    "gen": 1798881546907,
-    "ts": 1798881547,
     "event": {
+      "max": 200000,
       "type": "context",
-      "used": 10363,
-      "max": 200000
-    }
+      "used": 10363
+    },
+    "gen": 1798765078655,
+    "seq": 4,
+    "ts": 1798765078,
+    "turn": "d1"
   },
   {
+    "by": "desktop",
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
     "ev": "chat_run",
-    "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
-    "turn": "m1",
-    "seq": 11,
-    "gen": 1798881546298,
-    "ts": 1798881547,
     "event": {
-      "type": "approval_resolved",
-      "req": "1798881546299-95341a77-715d-41d8-98b9-fd8b893da4e1",
       "decision": "allow",
-      "source": "person"
+      "req": "1798765078056-95341a77-715d-41d8-98b9-fd8b893da4e1",
+      "source": "person",
+      "type": "approval_resolved"
     },
-    "by": "desktop"
+    "gen": 1798765078055,
+    "seq": 11,
+    "ts": 1798765078,
+    "turn": "m1"
   },
   {
-    "ev": "chat_run",
-    "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
-    "turn": "m1",
-    "seq": 13,
-    "gen": 1798881546298,
-    "ts": 1798881547,
-    "event": {
-      "type": "tool_ended",
-      "call_id": "toolu_0",
-      "tool": "Bash",
-      "ok": true,
-      "duration_ms": 365,
-      "summary": "touch made.txt"
-    },
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
     "detail": {
       "output": "(Bash completed with no output)"
-    }
+    },
+    "ev": "chat_run",
+    "event": {
+      "call_id": "toolu_0",
+      "duration_ms": 212,
+      "ok": true,
+      "summary": "touch made.txt",
+      "tool": "Bash",
+      "type": "tool_ended"
+    },
+    "gen": 1798765078055,
+    "seq": 13,
+    "ts": 1798765078,
+    "turn": "m1"
   },
   {
+    "after_seq": 13,
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
+    "end": true,
     "ev": "chat_text",
-    "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
-    "turn": "m1",
     "message_id": "m2",
     "offset": 0,
     "text": "done",
-    "after_seq": 13,
-    "end": true
+    "turn": "m1"
   },
   {
+    "conversation": "9d6fc13a-280d-6e9f-79db-f8b68dc54938",
     "ev": "chat_run",
-    "conversation": "9a42568d-c787-7b36-c849-f7d9cad4f226",
-    "turn": "m1",
-    "seq": 14,
-    "gen": 1798881546298,
-    "ts": 1798881547,
     "event": {
-      "type": "message",
       "id": "m2",
+      "last": true,
       "text": "done",
       "truncated": false,
-      "last": true
-    }
+      "type": "message"
+    },
+    "gen": 1798765078055,
+    "seq": 14,
+    "ts": 1798765078,
+    "turn": "m1"
   }
 ]

@@ -1,7 +1,7 @@
 {
-	"picked": "/projects/bare",
-	"root": "/projects/bare",
 	"has_config": false,
 	"name": "bare",
-	"registered": null
+	"picked": "/projects/bare",
+	"registered": null,
+	"root": "/projects/bare"
 }

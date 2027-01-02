@@ -1,64 +1,64 @@
 {
-	"versions": {
-		"app": "1.5.0-alpha.5",
-		"cli": "1.5.0-alpha.5",
-		"hostd": "1.5.0-alpha.4",
-		"hostdPid": 8664,
-		"hostdCaps": [
-			"pty_attach_raw",
-			"upgrade",
-			"lsp"
-		]
+	"appLog": "1791943000 unreachable: socket in use",
+	"crashes": {
+		"atlas": [
+			{
+				"ageSecs": 3000,
+				"at": 1791940000,
+				"summary": "atlas 1.5.0-alpha.4: index out of bounds (crates/atlas-host/src/server.rs:9:1)"
+			}
+		],
+		"coredumpStatus": "",
+		"coredumps": []
 	},
-	"os": "macOS 15.1 (aarch64)",
+	"hostdLog": "atlas hostd 1.5.0-alpha.4 listening on ~/.atlas/hostd.sock (pid 8664, took over 2 pty(s))\nspawn failed: GITHUB_TOKEN=[redacted]",
+	"incidents": [
+		{
+			"at": 1791943000,
+			"detail": "socket in use",
+			"kind": "unreachable"
+		}
+	],
 	"install": {
-		"runningBundle": "/Applications/Atlas.app",
-		"installedApp": "/Applications/Atlas.app",
+		"channel": "alpha",
 		"cli": "~/.atlas/bin/atlas",
 		"cliLinkedTo": null,
+		"installedApp": "/Applications/Atlas.app",
 		"quarantined": true,
-		"translocated": false,
-		"channel": "alpha"
+		"runningBundle": "/Applications/Atlas.app",
+		"translocated": false
 	},
-	"platform": {
-		"distro": null,
-		"kernel": "24.1.0",
-		"session": null,
-		"desktop": null,
-		"compositor": null,
-		"gpus": [],
-		"nvidiaDriver": null,
-		"mesa": null,
-		"gtk": null,
-		"webview": "WebKit 619.1.26",
-		"graphicsEnv": []
-	},
+	"lastCrash": "atlas 1.5.0-alpha.4: index out of bounds (crates/atlas-host/src/server.rs:9:1)",
+	"os": "macOS 15.1 (aarch64)",
 	"packaging": {
 		"appimage": null,
 		"exe": "/Applications/Atlas.app/Contents/MacOS/atlas-desktop",
 		"exeOwner": null,
 		"localBin": []
 	},
-	"crashes": {
-		"coredumpStatus": "",
-		"coredumps": [],
-		"atlas": [
-			{
-				"at": 1791940000,
-				"ageSecs": 3000,
-				"summary": "atlas 1.5.0-alpha.4: index out of bounds (crates/atlas-host/src/server.rs:9:1)"
-			}
-		]
+	"platform": {
+		"compositor": null,
+		"desktop": null,
+		"distro": null,
+		"gpus": [],
+		"graphicsEnv": [],
+		"gtk": null,
+		"kernel": "24.1.0",
+		"mesa": null,
+		"nvidiaDriver": null,
+		"session": null,
+		"webview": "WebKit 619.1.26"
 	},
-	"hostdLog": "atlas hostd 1.5.0-alpha.4 listening on ~/.atlas/hostd.sock (pid 8664, took over 2 pty(s))\nspawn failed: GITHUB_TOKEN=[redacted]",
-	"appLog": "1791943000 unreachable: socket in use",
 	"stderrLog": "Could not create default EGL display: EGL_BAD_PARAMETER. Aborting...",
-	"incidents": [
-		{
-			"at": 1791943000,
-			"kind": "unreachable",
-			"detail": "socket in use"
-		}
-	],
-	"lastCrash": "atlas 1.5.0-alpha.4: index out of bounds (crates/atlas-host/src/server.rs:9:1)"
+	"versions": {
+		"app": "1.5.0-alpha.5",
+		"cli": "1.5.0-alpha.5",
+		"hostd": "1.5.0-alpha.4",
+		"hostdCaps": [
+			"pty_attach_raw",
+			"upgrade",
+			"lsp"
+		],
+		"hostdPid": 8664
+	}
 }

@@ -1,75 +1,75 @@
 {
 	"reasons": [
 		{
-			"code": "no_go",
-			"message": "gopls is not installed and `go` was not found to compile it",
-			"hint": "Install Go, then open the file again. Atlas compiles gopls with it.",
-			"command": "brew install go",
 			"args": {
 				"server": "gopls"
-			}
+			},
+			"code": "no_go",
+			"command": "brew install go",
+			"hint": "Install Go, then open the file again. Atlas compiles gopls with it.",
+			"message": "gopls is not installed and `go` was not found to compile it"
 		},
 		{
-			"code": "no_curl",
-			"message": "Could not download rust-analyzer: curl is missing",
-			"hint": "Atlas downloads language servers with curl. Install it and open the file again.",
-			"command": "brew install curl",
 			"args": {
 				"server": "rust-analyzer"
-			}
+			},
+			"code": "no_curl",
+			"command": "brew install curl",
+			"hint": "Atlas downloads language servers with curl. Install it and open the file again.",
+			"message": "Could not download rust-analyzer: curl is missing"
 		},
 		{
+			"args": {
+				"detail": "no rust-analyzer build for freebsd/x86_64",
+				"server": "rust-analyzer"
+			},
 			"code": "unsupported_platform",
-			"message": "No prebuilt rust-analyzer for this system: no rust-analyzer build for freebsd/x86_64",
 			"hint": "There is no prebuilt server for this OS and CPU. Install one yourself and set its command in the language settings.",
-			"args": {
-				"server": "rust-analyzer",
-				"detail": "no rust-analyzer build for freebsd/x86_64"
-			}
+			"message": "No prebuilt rust-analyzer for this system: no rust-analyzer build for freebsd/x86_64"
 		},
 		{
+			"args": {
+				"detail": "curl: (6) Could not resolve host: github.com",
+				"server": "rust-analyzer"
+			},
 			"code": "offline",
-			"message": "Could not download rust-analyzer: curl: (6) Could not resolve host: github.com",
 			"hint": "Check the internet connection and open the file again.",
-			"args": {
-				"server": "rust-analyzer",
-				"detail": "curl: (6) Could not resolve host: github.com"
-			}
+			"message": "Could not download rust-analyzer: curl: (6) Could not resolve host: github.com"
 		},
 		{
+			"args": {
+				"detail": "sha256 mismatch for the download",
+				"server": "rust-analyzer"
+			},
 			"code": "install_failed",
-			"message": "Installing rust-analyzer failed: sha256 mismatch for the download",
 			"hint": "The install log is in ~/.atlas/lsp/logs. Retry from the language settings.",
-			"args": {
-				"server": "rust-analyzer",
-				"detail": "sha256 mismatch for the download"
-			}
+			"message": "Installing rust-analyzer failed: sha256 mismatch for the download"
 		},
 		{
-			"code": "custom_not_found",
-			"message": "The custom language server command `atlas-no-such-language-server` was not found",
-			"hint": "Check the command in the language settings (or .atlas/settings.json). It must be an executable on PATH or an absolute path.",
 			"args": {
 				"program": "atlas-no-such-language-server"
-			}
+			},
+			"code": "custom_not_found",
+			"hint": "Check the command in the language settings (or .atlas/settings.json). It must be an executable on PATH or an absolute path.",
+			"message": "The custom language server command `atlas-no-such-language-server` was not found"
 		},
 		{
+			"args": {
+				"detail": "spawn failed: No such file or directory (os error 2)",
+				"server": "typescript-language-server"
+			},
 			"code": "crashed",
-			"message": "typescript-language-server failed to start: spawn failed: No such file or directory (os error 2)",
 			"hint": "Open the server log from the status bar, or restart the server.",
-			"args": {
-				"server": "typescript-language-server",
-				"detail": "spawn failed: No such file or directory (os error 2)"
-			}
+			"message": "typescript-language-server failed to start: spawn failed: No such file or directory (os error 2)"
 		},
 		{
-			"code": "crashed",
-			"message": "rust-analyzer crashed repeatedly",
-			"hint": "Open the server log from the status bar, then restart the server.",
 			"args": {
-				"server": "rust-analyzer",
-				"cause": "repeated"
-			}
+				"cause": "repeated",
+				"server": "rust-analyzer"
+			},
+			"code": "crashed",
+			"hint": "Open the server log from the status bar, then restart the server.",
+			"message": "rust-analyzer crashed repeatedly"
 		}
 	]
 }

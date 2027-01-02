@@ -1,11 +1,11 @@
 {
-  "node_id": "NODE",
   "addrs": [
     "192.168.1.2:4433",
     "[fe80::1]:4433"
   ],
-  "relay_url": null,
-  "hostname": "Luan's MacBook",
   "code": "012345",
-  "expires_in_s": 120
+  "expires_in_s": 120,
+  "hostname": "Luan's MacBook",
+  "node_id": "NODE",
+  "relay_url": null
 }

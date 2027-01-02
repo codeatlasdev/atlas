@@ -1288,114 +1288,80 @@
 		},
 		{
 			"code": "clone.bad_source",
-			"args": {
-				"path": "/work/shop",
-				"detail": "fatal: sample"
-			},
+			"args": {},
 			"message": "sample"
 		},
 		{
 			"code": "clone.secret_in_url",
-			"args": {
-				"path": "/work/shop",
-				"detail": "fatal: sample"
-			},
+			"args": {},
 			"message": "sample"
 		},
 		{
 			"code": "clone.bad_folder",
 			"args": {
-				"path": "/work/shop",
-				"detail": "fatal: sample"
+				"path": "/work/shop"
 			},
 			"message": "sample"
 		},
 		{
 			"code": "clone.exists",
 			"args": {
-				"path": "/work/shop",
-				"detail": "fatal: sample"
+				"path": "/work/shop"
 			},
 			"message": "sample"
 		},
 		{
 			"code": "clone.auth",
-			"args": {
-				"path": "/work/shop",
-				"detail": "fatal: sample"
-			},
+			"args": {},
 			"message": "sample"
 		},
 		{
 			"code": "clone.host_key",
-			"args": {
-				"path": "/work/shop",
-				"detail": "fatal: sample"
-			},
+			"args": {},
 			"message": "sample"
 		},
 		{
 			"code": "clone.not_found",
-			"args": {
-				"path": "/work/shop",
-				"detail": "fatal: sample"
-			},
+			"args": {},
 			"message": "sample"
 		},
 		{
 			"code": "clone.network",
-			"args": {
-				"path": "/work/shop",
-				"detail": "fatal: sample"
-			},
+			"args": {},
 			"message": "sample"
 		},
 		{
 			"code": "clone.disk",
-			"args": {
-				"path": "/work/shop",
-				"detail": "fatal: sample"
-			},
+			"args": {},
 			"message": "sample"
 		},
 		{
 			"code": "clone.denied",
 			"args": {
-				"path": "/work/shop",
-				"detail": "fatal: sample"
+				"path": "/work/shop"
 			},
 			"message": "sample"
 		},
 		{
 			"code": "clone.no_git",
-			"args": {
-				"path": "/work/shop",
-				"detail": "fatal: sample"
-			},
+			"args": {},
 			"message": "sample"
 		},
 		{
 			"code": "clone.failed",
 			"args": {
-				"path": "/work/shop",
 				"detail": "fatal: sample"
 			},
 			"message": "sample"
 		},
 		{
 			"code": "clone.forbidden",
-			"args": {
-				"path": "/work/shop",
-				"detail": "fatal: sample"
-			},
+			"args": {},
 			"message": "sample"
 		},
 		{
 			"code": "clone.unknown_job",
-			"args": {
-				"path": "/work/shop",
-				"detail": "fatal: sample"
-			},
+			"args": {},
 			"message": "sample"
 		},
 		{

@@ -801,8 +801,6 @@ textarea {
 }
 [data-ca-actions] .ca-btn {
 	flex-shrink: 0;
-}
-[data-ca-actions] .ca-btn__label {
 	white-space: nowrap;
 }
 .ca-setting-item {
@@ -930,9 +928,8 @@ html {
 	box-shadow: var(--ca-shadow-md);
 	color: var(--ca-text-primary);
 	font-size: 12px;
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
+	text-wrap: balance;
+	overflow-wrap: anywhere;
 	pointer-events: none;
 	animation: atlas-said-in 140ms var(--ease) both;
 }

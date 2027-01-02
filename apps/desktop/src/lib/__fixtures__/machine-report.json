@@ -1,196 +1,196 @@
 {
 	"at": 1763040065000,
-	"cores": 12,
-	"load": {
-		"one": 3.5,
-		"five": 4.0,
-		"fifteen": 2.5
-	},
-	"mem_available_pct": 42,
-	"mem_total_bytes": 25769803776,
-	"gates": {
-		"max_load": 15.0,
-		"min_mem_pct": 20,
-		"holding": null
-	},
-	"heavy": {
-		"slots": 2,
-		"running": [
+	"cache": {
+		"bytes": 536870912,
+		"entries": 7,
+		"hit_rate": 75,
+		"hits": 3,
+		"max_bytes": 2147483648,
+		"misses": 1,
+		"projects": [
 			{
-				"id": "0000000000000-4242-0000",
-				"pid": 4242,
-				"user": "mvilacad",
-				"label": "gate",
-				"command": "bun run check",
-				"cwd": "/work/atlas-wt-a",
-				"project": "atlas-wt-a",
-				"state": "running",
-				"queued_at": 1763040000000,
-				"started_at": 1763040004000,
-				"slot": 0,
-				"peak_bytes": null,
-				"mem_bytes": null,
-				"hold": null,
-				"held_since": null,
-				"owner_pid": null,
-				"owner_start": null,
-				"age_s": 61,
-				"avg_s": 240,
-				"eta_s": 179,
-				"owner_alive": null
-			}
-		],
-		"queued": [
-			{
-				"id": "0000000000100-4242-0000",
-				"pid": 4242,
-				"user": "mvilacad",
-				"label": "gate",
-				"command": "bun run check",
-				"cwd": "/work/atlas-wt-a",
-				"project": "atlas-wt-a",
-				"state": "queued",
-				"queued_at": 1763040000000,
-				"started_at": null,
-				"slot": null,
-				"peak_bytes": null,
-				"mem_bytes": null,
-				"hold": null,
-				"held_since": null,
-				"owner_pid": null,
-				"owner_start": null,
-				"age_s": 61,
-				"avg_s": 240,
-				"eta_s": 179,
-				"owner_alive": null
+				"hit_rate": 100,
+				"hits": 2,
+				"misses": 0,
+				"name": "ui",
+				"saved_ms": 25000
 			},
 			{
-				"id": "0000000000101-4242-0000",
-				"pid": 4242,
-				"user": "mvilacad",
-				"label": "gate",
-				"command": "bun run check",
-				"cwd": "/work/atlas-wt-a",
-				"project": "atlas-wt-a",
-				"state": "queued",
-				"queued_at": 1763040000000,
-				"started_at": null,
-				"slot": null,
-				"peak_bytes": null,
-				"mem_bytes": null,
-				"hold": null,
-				"held_since": null,
-				"owner_pid": null,
-				"owner_start": null,
-				"age_s": 61,
-				"avg_s": 240,
-				"eta_s": 179,
-				"owner_alive": null
+				"hit_rate": 50,
+				"hits": 1,
+				"misses": 1,
+				"name": "atlas",
+				"saved_ms": 5000
 			}
 		],
+		"saved_7d_ms": 12000,
+		"saved_ms": 30000
+	},
+	"cores": 12,
+	"gates": {
+		"holding": null,
+		"max_load": 15.0,
+		"min_mem_pct": 20
+	},
+	"heavy": {
 		"load": 3.5,
 		"mem_available_pct": 42,
 		"pressure": {
 			"level": null,
-			"swap_used_bytes": null,
-			"swap_growth_bytes_per_min": null
-		}
+			"swap_growth_bytes_per_min": null,
+			"swap_used_bytes": null
+		},
+		"queued": [
+			{
+				"age_s": 61,
+				"avg_s": 240,
+				"command": "bun run check",
+				"cwd": "/work/atlas-wt-a",
+				"eta_s": 179,
+				"held_since": null,
+				"hold": null,
+				"id": "0000000000100-4242-0000",
+				"label": "gate",
+				"mem_bytes": null,
+				"owner_alive": null,
+				"owner_pid": null,
+				"owner_start": null,
+				"peak_bytes": null,
+				"pid": 4242,
+				"project": "atlas-wt-a",
+				"queued_at": 1763040000000,
+				"slot": null,
+				"started_at": null,
+				"state": "queued",
+				"user": "mvilacad"
+			},
+			{
+				"age_s": 61,
+				"avg_s": 240,
+				"command": "bun run check",
+				"cwd": "/work/atlas-wt-a",
+				"eta_s": 179,
+				"held_since": null,
+				"hold": null,
+				"id": "0000000000101-4242-0000",
+				"label": "gate",
+				"mem_bytes": null,
+				"owner_alive": null,
+				"owner_pid": null,
+				"owner_start": null,
+				"peak_bytes": null,
+				"pid": 4242,
+				"project": "atlas-wt-a",
+				"queued_at": 1763040000000,
+				"slot": null,
+				"started_at": null,
+				"state": "queued",
+				"user": "mvilacad"
+			}
+		],
+		"running": [
+			{
+				"age_s": 61,
+				"avg_s": 240,
+				"command": "bun run check",
+				"cwd": "/work/atlas-wt-a",
+				"eta_s": 179,
+				"held_since": null,
+				"hold": null,
+				"id": "0000000000000-4242-0000",
+				"label": "gate",
+				"mem_bytes": null,
+				"owner_alive": null,
+				"owner_pid": null,
+				"owner_start": null,
+				"peak_bytes": null,
+				"pid": 4242,
+				"project": "atlas-wt-a",
+				"queued_at": 1763040000000,
+				"slot": 0,
+				"started_at": 1763040004000,
+				"state": "running",
+				"user": "mvilacad"
+			}
+		],
+		"slots": 2
 	},
 	"history": [
 		{
+			"avg_s": 270,
 			"label": "gate",
+			"last_s": 270,
+			"max_s": 300,
 			"secs": [
 				240,
 				300,
 				270
-			],
-			"avg_s": 270,
-			"last_s": 270,
-			"max_s": 300
+			]
 		}
 	],
+	"load": {
+		"fifteen": 2.5,
+		"five": 4.0,
+		"one": 3.5
+	},
+	"mem_available_pct": 42,
+	"mem_total_bytes": 25769803776,
 	"services": [
 		{
-			"project_id": "a1",
-			"project": "atlas",
-			"name": "api",
-			"state": "degraded",
+			"budget_state": "warn",
+			"cpu": 12,
+			"memory_leak": null,
 			"memory_rss": 1426063360,
 			"memory_trend": "rising",
 			"memory_trend_mb_min": 360.0,
-			"budget_state": "warn",
-			"memory_leak": null,
-			"cpu": 12
+			"name": "api",
+			"project": "atlas",
+			"project_id": "a1",
+			"state": "degraded"
 		},
 		{
-			"project_id": "u1",
-			"project": "ui",
-			"name": "docs",
-			"state": "running",
+			"budget_state": "ok",
+			"cpu": 12,
+			"memory_leak": null,
 			"memory_rss": 629145600,
 			"memory_trend": null,
 			"memory_trend_mb_min": null,
-			"budget_state": "ok",
-			"memory_leak": null,
-			"cpu": 12
+			"name": "docs",
+			"project": "ui",
+			"project_id": "u1",
+			"state": "running"
 		},
 		{
-			"project_id": "a1",
-			"project": "atlas",
-			"name": "web",
-			"state": "running",
+			"budget_state": "ok",
+			"cpu": 12,
+			"memory_leak": null,
 			"memory_rss": 330301440,
 			"memory_trend": "flat",
 			"memory_trend_mb_min": 0.0,
-			"budget_state": "ok",
-			"memory_leak": null,
-			"cpu": 12
+			"name": "web",
+			"project": "atlas",
+			"project_id": "a1",
+			"state": "running"
 		}
 	],
 	"terminals": [
 		{
-			"pty": "p1",
-			"pid": 100,
-			"cwd": "/work/atlas-wt-a",
 			"command": "omp --auto-approve",
+			"cpu": 85.5,
 			"created_at": 1763040000,
+			"cwd": "/work/atlas-wt-a",
 			"mem": 943718400,
-			"cpu": 85.5
+			"pid": 100,
+			"pty": "p1"
 		},
 		{
-			"pty": "p2",
-			"pid": 200,
-			"cwd": "/work/atlas-wt-a",
 			"command": "zsh",
+			"cpu": 0.0,
 			"created_at": 1763040000,
+			"cwd": "/work/atlas-wt-a",
 			"mem": 41943040,
-			"cpu": 0.0
+			"pid": 200,
+			"pty": "p2"
 		}
-	],
-	"cache": {
-		"entries": 7,
-		"bytes": 536870912,
-		"max_bytes": 2147483648,
-		"hits": 3,
-		"misses": 1,
-		"hit_rate": 75,
-		"saved_ms": 30000,
-		"saved_7d_ms": 12000,
-		"projects": [
-			{
-				"name": "ui",
-				"hits": 2,
-				"misses": 0,
-				"saved_ms": 25000,
-				"hit_rate": 100
-			},
-			{
-				"name": "atlas",
-				"hits": 1,
-				"misses": 1,
-				"saved_ms": 5000,
-				"hit_rate": 50
-			}
-		]
-	}
+	]
 }

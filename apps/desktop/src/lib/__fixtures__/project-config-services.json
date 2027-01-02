@@ -1,81 +1,81 @@
 {
 	"detected": [
 		{
-			"name": "dev",
-			"port": 4321,
-			"enabled": true,
-			"dir": null,
+			"command": "vite",
 			"depends_on": [],
+			"dir": null,
+			"enabled": true,
+			"http": false,
 			"kind": "web",
+			"name": "dev",
 			"open_key": null,
+			"port": 4321,
 			"target": {
 				"how": "browser",
 				"url": "http://localhost:4321"
-			},
-			"http": false,
-			"command": "vite"
+			}
 		}
 	],
 	"written": [
 		{
-			"name": "sessions",
-			"port": 6379,
-			"enabled": true,
-			"dir": null,
+			"command": "x",
 			"depends_on": [],
+			"dir": null,
+			"enabled": true,
+			"http": false,
 			"kind": "cache",
+			"name": "sessions",
 			"open_key": null,
+			"port": 6379,
 			"target": {
 				"how": "copy",
 				"url": "redis://localhost:6379"
-			},
-			"http": false,
-			"command": "x"
+			}
 		},
 		{
-			"name": "site",
-			"port": 3000,
-			"enabled": true,
-			"dir": null,
+			"command": "x",
 			"depends_on": [],
+			"dir": null,
+			"enabled": true,
+			"http": false,
 			"kind": "web",
+			"name": "site",
 			"open_key": null,
+			"port": 3000,
 			"target": {
 				"how": "browser",
 				"url": "http://localhost:3000"
-			},
-			"http": false,
-			"command": "x"
+			}
 		},
 		{
-			"name": "store",
-			"port": 5432,
-			"enabled": true,
-			"dir": null,
+			"command": "x",
 			"depends_on": [],
+			"dir": null,
+			"enabled": true,
+			"http": false,
 			"kind": "database",
+			"name": "store",
 			"open_key": null,
+			"port": 5432,
 			"target": {
 				"how": "copy",
 				"url": "postgresql://localhost:5432"
-			},
-			"http": false,
-			"command": "x"
+			}
 		},
 		{
-			"name": "zed",
-			"port": 3001,
-			"enabled": true,
-			"dir": null,
+			"command": "x",
 			"depends_on": [],
+			"dir": null,
+			"enabled": true,
+			"http": true,
 			"kind": "web",
+			"name": "zed",
 			"open_key": null,
+			"port": 3001,
 			"target": {
 				"how": "browser",
 				"url": "http://localhost:3001"
-			},
-			"http": true,
-			"command": "x"
+			}
 		}
 	]
 }

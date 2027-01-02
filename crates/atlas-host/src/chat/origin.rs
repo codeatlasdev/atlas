@@ -183,6 +183,7 @@ mod tests {
             expires_at: 0,
             state: crate::mail::State::Waiting,
             reason: None,
+            not_before: 0,
             nudged: false,
             delivered_at: None,
             read_at: None,

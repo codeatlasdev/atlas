@@ -6,16 +6,18 @@ version: 2
 # upstream before it reaches us (zizmor dependabot-cooldown).
 # Holds: the `ignore` lists below are the same holds as `CARGO_HOLDS` in scripts/deps.ts and `reject` in .ncurc.json;
 # change them together. labels: only `dependencies` (without it Dependabot adds a label per language: rust, javascript…).
+# PAUSED (maintainer decision, 2027-01-01): `open-pull-requests-limit: 0` stops every version update. To turn them on
+# again, put 10 back for cargo and bun and remove the line from the others. Until then: `bun run deps:outdated`.
 updates:
   # The workspace and the phone app's native crate (its own cargo workspace, apps/mobile/native).
   - package-ecosystem: cargo
     directories: ["/", "/apps/mobile/native"]
     schedule: { interval: weekly }
+    open-pull-requests-limit: 0
     cooldown: { default-days: 7 }
     groups:
       cargo-minor-patch:
         update-types: [minor, patch]
-    open-pull-requests-limit: 10
     labels: ["dependencies"]
     commit-message: { prefix: "chore(deps)" }
     ignore:
@@ -41,11 +43,11 @@ updates:
   - package-ecosystem: bun
     directories: ["/", "/apps/desktop", "/site", "/studio", "/scripts", "/scripts/i18n"]
     schedule: { interval: weekly }
+    open-pull-requests-limit: 0
     cooldown: { default-days: 7 }
     groups:
       bun-minor-patch:
         update-types: [minor, patch]
-    open-pull-requests-limit: 10
     labels: ["dependencies"]
     commit-message: { prefix: "chore(deps)" }
     ignore:
@@ -57,6 +59,7 @@ updates:
   - package-ecosystem: pub
     directory: /apps/mobile
     schedule: { interval: weekly }
+    open-pull-requests-limit: 0
     cooldown: { default-days: 7 }
     groups:
       pub-minor-patch:
@@ -66,6 +69,7 @@ updates:
   - package-ecosystem: bundler
     directory: /apps/mobile
     schedule: { interval: weekly }
+    open-pull-requests-limit: 0
     cooldown: { default-days: 7 }
     groups:
       bundler-minor-patch:
@@ -76,6 +80,7 @@ updates:
   - package-ecosystem: gomod
     directory: /services/push-relay
     schedule: { interval: weekly }
+    open-pull-requests-limit: 0
     cooldown: { default-days: 7 }
     groups:
       gomod-minor-patch:
@@ -85,6 +90,7 @@ updates:
   - package-ecosystem: docker
     directory: /services/push-relay
     schedule: { interval: weekly }
+    open-pull-requests-limit: 0
     cooldown: { default-days: 7 }
     labels: ["dependencies"]
     commit-message: { prefix: "chore(deps)" }
@@ -93,6 +99,7 @@ updates:
   - package-ecosystem: github-actions
     directories: ["/", "/.github/actions/*"]
     schedule: { interval: weekly }
+    open-pull-requests-limit: 0
     cooldown: { default-days: 7 }
     groups:
       actions:

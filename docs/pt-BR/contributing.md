@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "eec7dcb7c828dab3f7e4d89ac63a2981ddca33c6"
+source_sha: "245acd056c07e200170ebf84578de0c1a6378656"
 translation: machine
 ---
 
@@ -149,6 +149,7 @@ Todo manifesto do repositório, num lugar só: Cargo (o workspace e `apps/mobile
 - O `bun run deps:outdated` só lê: para cada gerenciador de pacotes, o que tem versão mais nova, majors incluídas, e as toolchains fixadas (Rust, Go, Flutter, `tauri-cli`, Bun) contra a estável mais nova.
 - O `bun run deps:update` (`scripts/deps.ts`) leva tudo para a versão mais nova, majors incluídas: `cargo upgrade --incompatible` e depois `cargo update`, `npm-check-updates -u` em cada projeto bun (configuração: `.ncurc.json`), `go get -u`, `flutter pub upgrade --major-versions`, `bundle update`. Sem a ferramenta, aquela parte é pulada com um aviso. Depois rode `bun run check:changed` e corrija o que uma major quebrou.
 - As toolchains mudam à mão, cada uma num lugar: `rust-toolchain.toml`, `flutter:` em `apps/mobile/pubspec.yaml` (o CI lê dali), a linha `go` de `services/push-relay/go.mod` com a mesma minor no `Dockerfile` dele, `TAURI_CLI_VERSION` em `scripts/setup.ts` (mesma minor do crate `tauri`) e `.bun-version` (todo passo `oven-sh/setup-bun` lê esse arquivo com `bun-version-file`, o `scripts/setup.ts` avisa quando o seu `bun --version` é outro, e `scripts/workflow-bun-pin.test.ts` falha para um passo sem ele). O Bun é fixado porque o tamanho gzip do bundle de inicialização, e portanto o `apps/desktop/bundle-budget.json`, depende do zlib que o Bun em uso traz: subir o Bun é um pull request próprio que também move o orçamento (`cd apps/desktop && bun run bundle --ratchet` depois de um build).
+- **O Dependabot está pausado** (decisão do mantenedor, 2027-01-01): `open-pull-requests-limit: 0` no `.github/dependabot.yml`, cujo cabeçalho diz como ligar de novo. Até lá, as atualizações são encontradas com `bun run deps:outdated`.
 - Ninguém precisa lembrar de olhar: o workflow semanal `Toolchain drift` (`.github/workflows/toolchain-drift.yml`, também `workflow_dispatch`) roda `scripts/deps.ts toolchains --sync-issue`. Ele mantém UMA issue aberta com o rótulo `dependencies` que lista cada toolchain atrás da estável mais nova, com a data do lançamento, e marca como em carência (cooldown) o lançamento com menos de 7 dias (a mesma espera do Dependabot). A issue é editada no lugar e fechada quando nada está atrás. `scripts/deps.ts toolchains` imprime a mesma tabela localmente. Atualizar uma toolchain é um pull request comum: mude o pin (e as cópias da mesma minor) e rode `bun run check:changed`.
 
 Versões retidas, cada uma com o motivo onde é definida:

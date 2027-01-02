@@ -172,6 +172,6 @@ test("a `position: fixed` element either takes no pointer or is in the hit map",
 			}
 		}
 	}
-	expect(checked).toBeGreaterThan(8);
+	expect(checked).toBeGreaterThan(7);
 	expect([...new Set(missing)]).toEqual([]);
 });

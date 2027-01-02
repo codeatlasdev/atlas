@@ -132,11 +132,11 @@
 	}
 	.open {
 		background: color-mix(in oklab, var(--ca-semantic-warning) 16%, transparent);
-		color: var(--ca-semantic-warning);
+		color: color-mix(in oklab, var(--ca-semantic-warning) 70%, var(--ca-text-primary));
 	}
 	.answered {
 		background: color-mix(in oklab, var(--ca-semantic-success) 14%, transparent);
-		color: var(--ca-semantic-success);
+		color: color-mix(in oklab, var(--ca-semantic-success) 70%, var(--ca-text-primary));
 	}
 	.asked {
 		display: flex;

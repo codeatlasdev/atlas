@@ -172,14 +172,14 @@
 		vertical-align: calc(0.5cap - 7px);
 	}
 	.child[data-state="running"] .state {
-		color: var(--chat-accent);
+		color: color-mix(in oklab, var(--chat-accent) 75%, var(--ca-text-primary));
 	}
 	.child[data-state="waiting"] .state {
 		color: color-mix(in oklab, var(--ca-semantic-warning) 70%, var(--ca-text-primary));
 	}
 	.child[data-state="failed"] .state,
 	.child[data-state="failed"] .doing {
-		color: var(--ca-semantic-error);
+		color: color-mix(in oklab, var(--ca-semantic-error) 70%, var(--ca-text-primary));
 	}
 	.child[data-state="failed"] .doing {
 		white-space: normal;

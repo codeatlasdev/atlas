@@ -115,13 +115,13 @@
 		white-space: nowrap;
 	}
 	.warning {
-		color: var(--ca-semantic-warning);
+		color: color-mix(in oklab, var(--ca-semantic-warning) 70%, var(--ca-text-primary));
 	}
 	.state.success {
-		color: var(--ca-semantic-success);
+		color: color-mix(in oklab, var(--ca-semantic-success) 70%, var(--ca-text-primary));
 	}
 	.state.error {
-		color: var(--ca-semantic-error);
+		color: color-mix(in oklab, var(--ca-semantic-error) 70%, var(--ca-text-primary));
 	}
 	time {
 		flex: none;
@@ -133,7 +133,7 @@
 		padding-left: 17px;
 	}
 	.line.error .why {
-		color: var(--ca-semantic-error);
+		color: color-mix(in oklab, var(--ca-semantic-error) 70%, var(--ca-text-primary));
 	}
 	.all {
 		margin-left: 6px;

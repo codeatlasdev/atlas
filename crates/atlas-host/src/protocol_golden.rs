@@ -134,6 +134,8 @@ fn variants(src: &str, head: &str, out: &mut BTreeMap<String, Cmd>) {
     let mut rename: Option<String> = None;
     let mut cur: Option<(String, Cmd)> = None;
     let mut default = false;
+    // A field serde never reads (hostd sets it itself) is not an argument.
+    let mut skipped = false;
     let mut field_rename: Option<String> = None;
     // A variant serde never reads (the chat commands, `Request::from_line`): not a command of this list.
     let mut unread = false;
@@ -180,6 +182,10 @@ fn variants(src: &str, head: &str, out: &mut BTreeMap<String, Cmd>) {
                 other => panic!("HostCmd variant not understood: {line} ({other})"),
             }
         } else if indent == 8 {
+            if line == "#[serde(skip)]" {
+                skipped = true;
+                continue;
+            }
             if line.starts_with("#[serde(default") {
                 default = true;
                 continue;
@@ -199,6 +205,9 @@ fn variants(src: &str, head: &str, out: &mut BTreeMap<String, Cmd>) {
                 ty.trim(),
             );
             let (_, cmd) = cur.as_mut().expect("field outside a variant");
+            if std::mem::take(&mut skipped) {
+                continue;
+            }
             if default || ty.starts_with("Option<") {
                 cmd.optional.push(field);
             } else {

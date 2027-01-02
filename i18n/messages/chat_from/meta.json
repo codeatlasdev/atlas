@@ -4,6 +4,7 @@
 	"chat_from_asked": "Before the name of the agent this one asked",
 	"chat_from_brief": "Kind of a card: what a parent agent asked of its helper",
 	"chat_from_message": "Kind of a card in a chat: another agent wrote it",
+	"chat_from_person": "Before the agent's name: the person's own message to it, in a chat",
 	"chat_from_question": "Kind of a card in a chat: another agent asks",
 	"chat_from_sent": "Before the name of the agent this one wrote to",
 	"chat_from_unanswered": "State of a question from an agent"

@@ -52,7 +52,7 @@
 	"mail_why_more_power": "Esse agente pode fazer mais sem perguntar, por isso este não pode escrever para ele.",
 	"mail_why_other": "Não foi possível entregar ({code}).",
 	"mail_why_paused": "Esse crewmate está pausado.",
-	"mail_why_permission": "Ele está esperando sua permissão.",
+	"mail_why_permission": "{name} está esperando sua permissão.",
 	"mail_why_quiet": "As mensagens estão paradas.",
 	"mail_why_silent": "Esse agente não está informando o que faz, por isso ainda não dá para entregar.",
 	"mail_why_slowed": "Chegaram muitas mensagens de uma vez, então o Atlas entrega esta daqui a pouco.",

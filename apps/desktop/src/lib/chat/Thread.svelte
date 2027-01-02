@@ -74,6 +74,7 @@
 		announces = false,
 		fromTop = false,
 		onplan,
+		onrows,
 	}: {
 		turns: readonly TurnData[];
 		options?: ViewOptions | undefined;
@@ -89,6 +90,8 @@
 		fromTop?: boolean | undefined;
 		/** Whether the newest turn's plan is on screen. */
 		onplan?: ((seen: boolean) => void) | undefined;
+		/** Which helpers and jobs have their row on screen. */
+		onrows?: ((id: string, seen: boolean) => void) | undefined;
 	} = $props();
 
 	const latest = $derived(turns.at(-1)?.input.id);
@@ -204,7 +207,9 @@
 			onedit={actions.edit && (() => actions.edit!(turn))}
 		/>
 	{:else if b.kind === "child"}
-		<ChildRow item={b.item} now={b.now} said={b.said} onopen={actions.openChild} />
+		<div {@attach onrows && inView((seen) => onrows(b.item.id, seen))}>
+			<ChildRow item={b.item} now={b.now} said={b.said} onopen={actions.openChild} />
+		</div>
 	{:else if b.kind === "before"}
 		{@render snippets.turnBefore?.(turn)}
 	{:else if b.kind === "mark"}

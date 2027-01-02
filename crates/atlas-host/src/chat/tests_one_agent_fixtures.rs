@@ -106,6 +106,9 @@ async fn the_payloads_of_one_agent_are_the_ones_the_apps_read() {
     )
     .await;
     let card = h.card(&parent).await;
+    // The mail would add the helper's notice to the running turn whenever its tick fell before the answer below, and
+    // the fake claude never says it read one: the turn then never ends.
+    h.ok("mail_quiet", json!({"on": true})).await;
     h.delegate(&parent, "omp", "d1").await;
     h.helper_until(&parent, "waiting").await;
     h.send(&parent, "m2", "and then?").await;

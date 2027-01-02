@@ -60,7 +60,8 @@ test("a state is said in words, with why it did not arrive", () => {
 // The codes are hostd's own list, written into the wire file by its test.
 test("every reason hostd sends has its sentence in both languages", async () => {
 	expect(wire.whys.length).toBeGreaterThan(0);
-	const said = async (tag: "en" | "pt-BR") => inLocale(tag, () => wire.whys.map(whyWords));
+	const said = async (tag: "en" | "pt-BR") =>
+		inLocale(tag, () => wire.whys.map((code) => whyWords(code, "wt/omp")));
 	const [en, pt] = [await said("en"), await said("pt-BR")];
 	for (const [i, code] of wire.whys.entries()) {
 		// The sentence of a code this app does not know names the code.
@@ -70,7 +71,9 @@ test("every reason hostd sends has its sentence in both languages", async () => 
 });
 
 test("a send with no known result is neither waiting nor delivered", () => {
-	expect(stateOf({ kind: "say", state: "waiting", why: "unknown" }).label).toBe(m.mail_state_unknown());
+	expect(stateOf({ kind: "say", state: "waiting", why: "unknown", to: "wt/omp" }).label).toBe(
+		m.mail_state_unknown(),
+	);
 });
 
 test("a name is read as worktree, engine and computer", () => {
@@ -86,4 +89,9 @@ test("who spoke with whom counts both ways and leaves the person out", () => {
 	const pair = talks(mail).find((t) => [t.a, t.b].sort().join() === "feat-cli/claude,feat-web/codex")!;
 	expect(pair.count).toBe(3);
 	expect(talks(mail).some((t) => t.a === "person" || t.b === "person")).toBe(false);
+});
+
+// "Ele está esperando sua permissão": who?
+test("a wait for a permission names the agent that waits", () => {
+	expect(stateOf({ kind: "say", state: "waiting", why: "permission", to: "wt/omp" }).why).toContain("wt/omp");
 });

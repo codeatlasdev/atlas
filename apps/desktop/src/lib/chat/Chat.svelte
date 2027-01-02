@@ -3,6 +3,7 @@
 	header above, composer options and card actions.
 -->
 <script lang="ts">
+	import { SvelteSet } from "svelte/reactivity";
 	import { Paperclip } from "@lucide/svelte";
 	import { tick, untrack, type ComponentProps, type Snippet } from "svelte";
 	import { toast } from "@codeatlasdev/ui";
@@ -169,6 +170,8 @@
 
 	/** The plan in the thread is in sight: the strip above the box does not say it again. */
 	let planSeen = $state(false);
+	/** A job whose row is in sight is not said again; a helper stays, which is stopped from here. */
+	const rowsSeen = new SvelteSet<string>();
 
 	/** The picture written where the person says. */
 	async function saveToFile(picture: PictureRef) {
@@ -298,6 +301,7 @@
 				{place}
 				announces={!crewmate}
 				onplan={(seen) => (planSeen = seen)}
+				onrows={(id, seen) => (seen ? rowsSeen.add(id) : rowsSeen.delete(id))}
 			/>
 		{/if}
 		<div class="dock" data-corner-floor>
@@ -305,7 +309,7 @@
 			<div class="over">
 				{#if view}
 					<Strips
-						running={background}
+						running={background.filter((c) => c.childKind !== "background" || !rowsSeen.has(c.id))}
 						plan={planSeen ? undefined : view.plan}
 						onstop={onstopchild}
 						onopen={actions?.openChild}

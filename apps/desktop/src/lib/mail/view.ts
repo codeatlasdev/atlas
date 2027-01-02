@@ -89,8 +89,8 @@ export interface MailView {
 	step: -1 | 0 | 1 | 2 | 3;
 }
 
-export function stateOf(x: Pick<AgentMail, "state" | "why" | "kind">): MailView {
-	const why = x.why ? whyWords(x.why) : undefined;
+export function stateOf(x: Pick<AgentMail, "state" | "why" | "kind" | "to">): MailView {
+	const why = x.why ? whyWords(x.why, x.to) : undefined;
 	const view = { ...STATES[x.state](), why };
 	// Neither waiting nor delivered is known.
 	if (x.state === "waiting" && x.why === "unknown") view.label = m.mail_state_unknown();
@@ -110,10 +110,11 @@ const STATES: Record<MailState, () => Omit<MailView, "why">> = {
 	expired: () => ({ tone: "neutral", label: m.mail_state_expired(), step: -1 }),
 };
 
-export function whyWords(code: string): string {
+/** `name`: who the message is for. */
+export function whyWords(code: string, name = ""): string {
 	switch (code) {
 		case "permission":
-			return m.mail_why_permission();
+			return m.mail_why_permission({ name });
 		case "more_power":
 			return m.mail_why_more_power();
 		case "members":

@@ -157,29 +157,38 @@ class Shell {
 		const target = this.#arriving;
 		if (target) {
 			this.#arriving = null;
+			if (target.page || v.page) {
+				if (target.page?.id === v.page?.id) return;
+			}
 			// The tab may run in another copy now: it is still where the step went.
-			if (target.worktreeId === v.worktreeId || (target.tabId && target.tabId === v.tabId)) return;
+			else if (target.worktreeId === v.worktreeId || (target.tabId && target.tabId === v.tabId)) return;
 		}
 		this.history = visit(this.history, v);
 	}
 
-	#alive = (v: Visit) => !!ws.worktree(v.worktreeId) && (!v.tabId || !!ws.tab(v.tabId));
+	#alive = (v: Visit) =>
+		v.page ? v.page.alive() : !!ws.worktree(v.worktreeId) && (!v.tabId || !!ws.tab(v.tabId));
 
 	canGo(delta: 1 | -1) {
 		return step(this.history, delta, this.#alive) !== null;
 	}
 
-	/** ⌘[ / ⌘]: move through visited (worktree, tab) pairs, skipping the ones that no longer exist. */
 	/** Where Back / Forward would land, for the arrow tooltips. */
 	target(delta: 1 | -1): Visit | null {
 		return step(this.history, delta, this.#alive)?.to ?? null;
 	}
 
+	/** ⌘[ / ⌘]: move through the places visited, tabs and views alike, skipping the ones that no longer exist. */
 	go(delta: 1 | -1) {
 		const r = step(this.history, delta, this.#alive);
 		if (!r) return;
 		// `history.at` already points at the target, so the visit the layout effect records next is a no-op.
 		this.history = r.history;
+		if (r.to.page) {
+			this.#arriving = r.to;
+			r.to.page.go();
+			return;
+		}
 		const tabNow = ws.selected ? (ws.focusedGroup(ws.selected.id)?.activeTab ?? null) : null;
 		const unchanged = ws.selected?.id === r.to.worktreeId && (!r.to.tabId || r.to.tabId === tabNow);
 		this.#arriving = unchanged ? null : r.to;

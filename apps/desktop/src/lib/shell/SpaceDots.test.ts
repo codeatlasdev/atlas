@@ -415,3 +415,21 @@ test("with a server and no project the strip still shows it", async () => {
 		t.done();
 	}
 });
+
+// Owner's report (alpha.35): on a server's page he opened the Board and the strip marked a project as the open place.
+test("the board and the organization of a server keep that server as the place, and a view of everything marks none", async () => {
+	const { showView } = await import("#lib/crew/crewViews.ts");
+	const t = await withServers([project("a")]);
+	const marked = () => (flushSync(), t.tabs().map((x) => x.getAttribute("aria-selected")));
+	try {
+		for (const view of ["board", "organization"] as const) {
+			crewNav.openSettings({ hostKey: "ssh:atlas-crew@north" });
+			showView(view);
+			expect(marked()).toEqual(["false", "true", "false"]);
+		}
+		ws.view = "agents";
+		expect(marked()).toEqual(["false", "false", "false"]);
+	} finally {
+		t.done();
+	}
+});

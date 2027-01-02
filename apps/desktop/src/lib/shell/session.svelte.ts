@@ -30,6 +30,7 @@ import { metrics } from "#lib/panel/metrics.svelte.ts";
 import { offerGhostty, startThemeCommands } from "#lib/shell/themeCommands.svelte.ts";
 import { followSelection } from "#lib/shell/selection.ts";
 import { shell } from "#lib/shell/shell.svelte.ts";
+import { here } from "#lib/shell/here.svelte.ts";
 import { agents } from "#lib/stores/agents.svelte.ts";
 import { browserPrefs } from "#lib/stores/browser.svelte.ts";
 import { initHostStatus } from "#lib/stores/hostStatus.svelte.ts";
@@ -114,8 +115,10 @@ function syncEffects() {
 		untrack(followSelection);
 	});
 
-	// Remember (worktree, tab) visits for ⌘[ / ⌘].
+	// Remember the places visited for ⌘[ / ⌘] and Back: views, and (worktree, tab) of the workbench.
 	$effect(() => {
+		const page = here.page;
+		if (page) return untrack(() => shell.note({ worktreeId: "", tabId: null, page }));
 		const w = ws.selected;
 		if (!w || ws.view !== "worktree") return;
 		const tabId = ws.focusedGroup(w.id)?.activeTab ?? null;

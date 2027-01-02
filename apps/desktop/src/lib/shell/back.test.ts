@@ -32,3 +32,49 @@ test("Back goes past a tab that moved to another worktree", () => {
 	expect([back(), back()]).toEqual([moved, first]);
 	expect(shell.canGo(1)).toBe(true);
 });
+
+// Owner's report (alpha.35): from a server's page he opened the Board and there was no way back to where he was.
+test("Back goes from a view of the crew to the server's page it was opened from, then to the workbench", async () => {
+	const { crew } = await import("#lib/stores/crew.svelte.ts");
+	const { crewNav } = await import("#lib/crew/workspace/navigate.svelte.ts");
+	const { crewView } = await import("#lib/crew/crewView.svelte.ts");
+	const { showView } = await import("#lib/crew/crewViews.ts");
+	const { here } = await import("./here.svelte.ts");
+	const servers = crew.servers;
+	crew.servers = [{ key: "ssh:a@north", name: "a@north", crewmates: [], ok: true }];
+	Object.assign(ws.doc, { tabs: [], groups: [], layouts: {}, focusedGroup: {}, recentTabs: {} });
+	ws.doc.worktrees = [{ id: "shop", repoId: "shop", path: "/shop", name: "shop", isMain: true }];
+	shell.history = { entries: [], at: -1 };
+	// What the page does after every change of place.
+	const note = () =>
+		shell.note(
+			here.page
+				? { worktreeId: "", tabId: null, page: here.page }
+				: { worktreeId: "shop", tabId: ws.focusedTab("shop")?.id ?? null },
+		);
+	try {
+		ws.select("shop");
+		ws.view = "worktree";
+		note();
+		crewNav.openSettings({ hostKey: "ssh:a@north" });
+		note();
+		showView("board");
+		note();
+		shell.go(-1);
+		note();
+		expect(crewNav.panel).toMatchObject({ kind: "settings", hostKey: "ssh:a@north" });
+		expect(here.place).toEqual({ kind: "server", key: "ssh:a@north" });
+		shell.go(-1);
+		note();
+		expect(ws.view).toBe("worktree");
+		shell.go(1);
+		shell.go(1);
+		expect([ws.view, crewView.value, crewNav.panel]).toEqual(["crew", "board", null]);
+	} finally {
+		crew.servers = servers;
+		ws.view = "worktree";
+		crewNav.dropPanel();
+		crewNav.scope = null;
+		crewView.value = "chat";
+	}
+});

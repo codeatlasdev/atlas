@@ -28,7 +28,7 @@
 	import { pushZones } from "#lib/shell/nativeSwipe.ts";
 	import { docks, toggleSidebar } from "#lib/stores/docks.svelte.ts";
 	import { openAgents, openWork } from "#lib/stores/openAgents.ts";
-	import { crewView } from "#lib/crew/crewView.svelte.ts";
+	import { here } from "#lib/shell/here.svelte.ts";
 	import { crewWaiting } from "#lib/stores/crewWaiting.svelte.ts";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
@@ -63,7 +63,14 @@
 	let { onJump, onAgent }: { onJump?: () => void; onAgent?: (worktreeId: string) => void } = $props();
 
 	let repos = $derived(store.sorted.filter((p) => !p.parent));
-	let activeRepo = $derived(repos.find((r) => r.id === shell.activeId) ?? null);
+	/** In a server, the sidebar is that server's; filtering searches the projects as everywhere. */
+	const inServer = $derived(
+		here.place.kind === "server" && !sidebar.filter.trim() ? here.place.key : undefined,
+	);
+	/** The open project, shown as such only while the person is in it or on a view of everything. */
+	let activeRepo = $derived(
+		inServer === undefined ? (repos.find((r) => r.id === shell.activeId) ?? null) : null,
+	);
 	/** Folders are of projects of this computer. */
 	const folderRoot = $derived(
 		activeRepo && !activeRepo.host && !activeRepo.missing ? activeRepo.root : undefined,
@@ -236,7 +243,7 @@
 	<nav class="list">
 		<SidePlaces>
 			<!-- First, whatever is on screen: everything else here is found by having talked to somebody. -->
-			{#if ws.selected && !ws.selected.hostId}
+			{#if ws.selected && !ws.selected.hostId && inServer === undefined}
 				<SidePlace
 					icon={MessageSquarePlus}
 					label={m.project_chat_new()}
@@ -254,7 +261,7 @@
 				<SidePlace
 					icon={Columns3}
 					label={m.crew_workspace_view_bar_board()}
-					active={ws.view === "crew" && crewView.value === "board"}
+					active={here.page?.id.startsWith("board:") ?? false}
 					onclick={() => void import("#lib/crew/crewViews.ts").then(({ showView }) => showView("board"))}
 				/>
 			{/if}
@@ -270,6 +277,9 @@
 				/>
 			{/if}
 		</SidePlaces>
+		{#if inServer !== undefined}
+			<Lazy load={() => import("#lib/place/ServerSide.svelte")} props={{ hostKey: inServer }} />
+		{/if}
 		{#if loose.recent.length}
 			<Lazy load={() => import("./sidebar/LooseFiles.svelte")} props={{}} />
 		{/if}
@@ -374,13 +384,13 @@
 			<span class="side-title side-head">{m.sidebar_other_projects()}</span>
 			{#each others as r (r.id)}{@render project(r)}{/each}
 		{/if}
-		{#if unused.length}
+		{#if unused.length && inServer === undefined}
 			{@render group("unused", m.sidebar_group_unused(), unused)}
 			{#if sidebar.openGroups.unused || filtering}
 				{#each unused as r (r.id)}{@render project(r)}{/each}
 			{/if}
 		{/if}
-		{#if gone.length}
+		{#if gone.length && inServer === undefined}
 			{@render group("gone", m.sidebar_not_found(), gone)}
 			{#if sidebar.openGroups.gone || filtering}
 				<p class="hint">{m.sidebar_group_gone_note()}</p>
@@ -388,8 +398,12 @@
 				{#each gone as p (p.id)}<ProjectHead r={p} active={false} {onAgent} />{/each}
 			{/if}
 		{/if}
-		<Lazy load={() => import("#lib/place/SidebarCrew.svelte")} props={{ filter: sidebar.filter }} />
-		{#if !store.loaded}
+		{#if inServer === undefined}
+			<Lazy load={() => import("#lib/place/SidebarCrew.svelte")} props={{ filter: sidebar.filter }} />
+		{/if}
+		{#if inServer !== undefined}
+			<!-- Nothing about projects here. -->
+		{:else if !store.loaded}
 			<div class="skeleton" aria-busy="true">
 				{#each [0, 1, 2, 3] as i (i)}<Skeleton
 						variant="rounded"

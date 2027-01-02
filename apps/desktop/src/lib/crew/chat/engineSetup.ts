@@ -102,6 +102,22 @@ export async function engineState(
 	return r.engines.find((e) => e.engine === engine)?.state ?? "unknown";
 }
 
+/**
+ * What would end the crewmate's next task before it starts, by the check that task meets on `hostKey`; `undefined` when
+ * nothing would, and from a hostd that does not know the question.
+ */
+export async function setupBefore(
+	hostKey: string,
+	crewmate: Pick<Crewmate, "id" | "engine" | "agent">,
+): Promise<EngineSetup | undefined> {
+	const { blocked } = await hostCall<{ blocked?: string | null }>("crew_engine_status", {
+		...route(hostKey),
+		engine: engineIdOf(crewmate),
+		ready_for: crewmate.id,
+	});
+	return blocked === "needs_signin" || blocked === "not_installed" ? blocked : undefined;
+}
+
 /** Install the engine on the crew server `hostKey` (the onboarding's own install). A crew server only: nothing installs on this computer from here. */
 export function installEngine(hostKey: string, engine: string): Promise<unknown> {
 	return invoke("crew_agent_install", { hostKey, agentId: engine });

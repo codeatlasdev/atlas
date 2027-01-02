@@ -829,6 +829,9 @@ async fn kill_loop(engine: &str, turn: &str) {
             !rig.engines().into_iter().any(alive)
         })
         .await;
+        // Their numbers are free again: on a busy computer another program gets one within a minute, and would pass for an
+        // engine that is still there.
+        std::fs::remove_file(rig.path("pids")).unwrap();
     }
     eprintln!("kill loop ({engine}): {ROUNDS} rounds, {unknown} ended as unknown");
     // Only a kill inside the few writes that end a task leaves its delivery unknown.

@@ -147,6 +147,8 @@ pub(super) struct Request {
 
 struct Parent {
     key: String,
+    /// The name the other agents know it by.
+    name: String,
     cwd: PathBuf,
     level: u8,
     depth: u8,
@@ -169,13 +171,27 @@ fn parent_of(
     };
     if let Some(conversation) = conversation {
         let chat = chat(hub, &conversation)?;
-        let inner = chat.inner.lock();
-        let r = &inner.record;
+        let (cwd, agent, level, depth) = {
+            let inner = chat.inner.lock();
+            let r = &inner.record;
+            (
+                r.cwd.clone(),
+                r.agent.clone(),
+                crate::mail::level(&r.agent, r.mode.as_deref(), &[]),
+                r.delegation.as_ref().map_or(0, |d| d.depth),
+            )
+        };
+        let key = crate::mail::chat_key(&conversation);
+        // The mail reads the chats to name them: never under the lock of one.
+        let name = crate::mail::names(hub, &[(key.clone(), cwd.clone(), agent)])
+            .pop()
+            .unwrap_or_default();
         return Ok(Parent {
-            key: crate::mail::chat_key(&conversation),
-            cwd: r.cwd.clone(),
-            level: crate::mail::level(&r.agent, r.mode.as_deref(), &[]),
-            depth: r.delegation.as_ref().map_or(0, |d| d.depth),
+            key,
+            name,
+            cwd,
+            level,
+            depth,
         });
     }
     let Asker::Agent(agent) = asker else {
@@ -188,8 +204,13 @@ fn parent_of(
             "Atlas cannot tell which agent this is",
         )
     })?;
+    let engine = agent.key.rsplit(':').next().unwrap_or_default().to_string();
+    let name = crate::mail::names(hub, &[(agent.key.clone(), cwd.clone(), engine)])
+        .pop()
+        .unwrap_or_default();
     Ok(Parent {
         key: agent.key,
+        name,
         cwd,
         level,
         depth: 0,
@@ -448,6 +469,13 @@ pub(super) async fn start(hub: &Arc<Hub>, asker: Asker, ask: Request) -> Answere
             text: ask.task.clone(),
             images: Vec::new(),
             about: None,
+            shown: Some(Box::new(super::origin::Shown {
+                text: ask.task.clone(),
+                from: Some(super::origin::From::new(
+                    super::origin::Role::Parent,
+                    &parent.name,
+                )),
+            })),
         };
         inner.start_turn(cx, message, out)
     });

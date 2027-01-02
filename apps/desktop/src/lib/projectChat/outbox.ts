@@ -23,6 +23,8 @@ export interface WireMessage {
 	client_id: string;
 	text: string;
 	images?: WireImage[];
+	/** hostd's word that another agent wrote it. */
+	from?: unknown;
 }
 
 /** A message hostd does not have yet (or has not shown): the only copy of the person's words. */

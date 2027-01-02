@@ -428,10 +428,15 @@ async fn send(hub: &Arc<Hub>, m: &Message, conversation: &str, client_id: String
     }
     let args = json!({"conversation": conversation, "client_id": client_id, "text": envelope(m)});
     let cmd = if steer { "chat_steer" } else { "chat_send" };
-    let Ok(cmd) = serde_json::from_value::<crate::chat::Cmd>(json!({"cmd": cmd, "args": args}))
+    let Ok(mut cmd) = serde_json::from_value::<crate::chat::Cmd>(json!({"cmd": cmd, "args": args}))
     else {
         return;
     };
+    if let crate::chat::Cmd::ChatSend { shown, .. } | crate::chat::Cmd::ChatSteer { shown, .. } =
+        &mut cmd
+    {
+        *shown = crate::chat::origin::Shown::of_mail(m);
+    }
     let Err(failure) = crate::chat::handle_coded(hub, cmd, "mail").await else {
         hub.mail.with(hub, |s| {
             update(hub, s, &m.id, |m| m.tries = m.tries.saturating_add(1))

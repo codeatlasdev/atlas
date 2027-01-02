@@ -198,7 +198,11 @@ fn since(
         limit: limit.unwrap_or(usize::MAX).max(1),
         bytes: PAGE_BYTES,
     });
-    Ok(inner.feed.since(r#gen, seq, page))
+    let mut reply = inner.feed.since(r#gen, seq, page);
+    for line in reply["events"].as_array_mut().into_iter().flatten() {
+        super::origin::upgrade(line);
+    }
+    Ok(reply)
 }
 
 fn frames(hub: &Arc<Hub>, conversation: &str) -> Answered {
@@ -238,19 +242,42 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             client_id,
             text,
             images,
-        } => send(hub, &conversation, client_id, text, images),
+            shown,
+        } => send(
+            hub,
+            &conversation,
+            super::driver::Message {
+                client_id,
+                text,
+                images,
+                about: None,
+                shown,
+            },
+        ),
         Cmd::ChatSteer {
             conversation,
             client_id,
             text,
             images,
-        } => steer(hub, &conversation, client_id, text, images),
+            shown,
+        } => steer(
+            hub,
+            &conversation,
+            super::driver::Message {
+                client_id,
+                text,
+                images,
+                about: None,
+                shown,
+            },
+        ),
         Cmd::ChatTell {
             conversation,
             client_id,
             helper,
             text,
-        } => midway::tell(hub, &conversation, [client_id, helper, text]).await,
+            shown,
+        } => midway::tell(hub, &conversation, [client_id, helper, text], shown).await,
         Cmd::ChatQueue { conversation, op } => queue(hub, &conversation, op),
         Cmd::ChatStop { conversation } => {
             let stopped = stop(hub, &conversation, origin)?;
@@ -494,20 +521,8 @@ fn trust_folder(
     Ok(json!(listing))
 }
 
-fn send(
-    hub: &Arc<Hub>,
-    conversation: &str,
-    client_id: String,
-    text: String,
-    images: Vec<super::Image>,
-) -> Answered {
-    check_message(&client_id, &text, images.len())?;
-    let message = Message {
-        client_id,
-        text,
-        images,
-        about: None,
-    };
+fn send(hub: &Arc<Hub>, conversation: &str, message: Message) -> Answered {
+    check_message(&message.client_id, &message.text, message.images.len())?;
     chat(hub, conversation)?.with(hub, |inner, cx, out| {
         released(inner)?;
         // Said twice, taken once; only one that never reached the engine goes again.
@@ -542,13 +557,8 @@ fn send(
     })
 }
 
-fn steer(
-    hub: &Arc<Hub>,
-    conversation: &str,
-    client_id: String,
-    text: String,
-    images: Vec<super::Image>,
-) -> Answered {
+fn steer(hub: &Arc<Hub>, conversation: &str, message: Message) -> Answered {
+    let client_id = message.client_id.clone();
     chat(hub, conversation)?.with(hub, |inner, cx, out| {
         released(inner)?;
         if !inner.adapter.capabilities().steer {
@@ -574,13 +584,7 @@ fn steer(
             return Err(no_turn(&inner.record.agent));
         }
         if !queued {
-            check_message(&client_id, &text, images.len())?;
-            let message = Message {
-                client_id: client_id.clone(),
-                text,
-                images,
-                about: None,
-            };
+            check_message(&client_id, &message.text, message.images.len())?;
             let message = upload::stored(cx.hub, inner, message)?;
             inner.record.queue.push(message);
         }
@@ -638,6 +642,8 @@ fn queue(hub: &Arc<Hub>, conversation: &str, op: QueueOp) -> Answered {
             QueueOp::Edit { client_id, text } => {
                 let i = at(inner, &client_id)?;
                 inner.record.queue[i].text = text;
+                // The person's words now.
+                inner.record.queue[i].shown = None;
             }
             QueueOp::Move { client_id, to } => {
                 let i = at(inner, &client_id)?;

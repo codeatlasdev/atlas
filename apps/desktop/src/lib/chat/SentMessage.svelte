@@ -5,6 +5,7 @@
 <script lang="ts">
 	import { Check, CheckCheck } from "@lucide/svelte";
 	import { m } from "#lib/i18n/m.ts";
+	import AgentMessage from "./AgentMessage.svelte";
 	import FileChip from "./FileChip.svelte";
 	import { chips, cutFiles } from "./files.ts";
 	import { useFiles } from "./paths.ts";
@@ -37,7 +38,10 @@
 	const room = $derived<[number, number]>(sent.images?.length === 1 ? [340, 240] : [180, 135]);
 </script>
 
-<div class="sent">
+<div class="sent" class:theirs={!!sent.from}>
+	{#if sent.from}
+		<AgentMessage from={sent.from} text={said.text} at={sent.at} {open} {ontoggle} />
+	{/if}
 	{#if sent.author}<Speaker name={sent.author} end />{/if}
 	{#if sent.to}<div class="to">{sent.to}</div>{/if}
 	{#if sent.images?.length}
@@ -57,15 +61,15 @@
 			{/each}
 		</div>
 	{/if}
-	{#if said.text}
+	{#if said.text && !sent.from}
 		<div class="bubble ca-selectable" class:clipped={long && !open}>{said.text}</div>
 	{/if}
-	{#if long}
+	{#if long && !sent.from}
 		<button type="button" class="link" aria-expanded={open} onclick={ontoggle}
 			>{open ? m.chat_show_less() : m.chat_show_all()}</button
 		>
 	{/if}
-	{#if joined || sent.receipt}
+	{#if (joined || sent.receipt) && !sent.from}
 		<div class="receipt" data-receipt={joined ? "joined" : sent.receipt}>
 			{#if sent.receipt === "sent"}<Check size={12} aria-hidden="true" />{:else}<CheckCheck
 					size={12}
@@ -95,7 +99,7 @@
 			{#if (sent.state === "failed" || sent.state === "unknown") && onretry}
 				<button type="button" class="link" onclick={onretry}>{m.common_action_retry()}</button>
 			{/if}
-			{#if sent.state === "failed" && onedit}
+			{#if sent.state === "failed" && onedit && !sent.from}
 				<button type="button" class="link" onclick={onedit}>{m.common_action_edit()}</button>
 			{/if}
 		</div>
@@ -110,6 +114,12 @@
 		gap: 4px;
 		min-width: 0;
 		padding-top: 12px;
+	}
+	.sent.theirs,
+	.theirs .images,
+	.theirs .state {
+		align-items: flex-start;
+		justify-content: flex-start;
 	}
 	.to,
 	.state {

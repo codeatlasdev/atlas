@@ -25,12 +25,14 @@ pub(super) async fn tell(
     hub: &Arc<Hub>,
     conversation: &str,
     [client_id, helper, text]: [String; 3],
+    shown: Option<Box<super::origin::Shown>>,
 ) -> Answered {
     let tell = Tell {
         client_id,
         helper,
         text,
         held: false,
+        shown,
     };
     check_message(&tell.client_id, &tell.text, 0)?;
     let id = tell.client_id.clone();
@@ -170,6 +172,9 @@ impl Inner {
     /// The words in the thread, as said to the helper.
     fn tell_line(&mut self, hub: &Hub, tell: &Tell) {
         let mut prompt = json!({"client_id": tell.client_id, "text": tell.text, "steer": true, "parent": tell.helper});
+        if let Some(shown) = &tell.shown {
+            super::origin::stamp(&mut prompt, shown);
+        }
         if tell.held {
             prompt["held"] = true.into();
         }

@@ -1,5 +1,6 @@
 //! What an agent's connection may not do to another agent, on the older roads that put words into one.
 
+use crate::chat::origin::{From, Role, Shown};
 use std::sync::Arc;
 
 use atlas_core::progress::Failure;
@@ -91,15 +92,24 @@ pub(crate) async fn guard(
         }
         HostCmd::Chat(
             C::ChatSend {
-                conversation, text, ..
+                conversation,
+                text,
+                shown,
+                ..
             }
             | C::ChatSteer {
-                conversation, text, ..
+                conversation,
+                text,
+                shown,
+                ..
             }
             | C::ChatTell {
-                conversation, text, ..
+                conversation,
+                text,
+                shown,
+                ..
             },
-        ) => may_say(hub, &agent?, conversation, text).map(Err),
+        ) => may_say(hub, &agent?, conversation, text, shown).map(Err),
         _ => None,
     }
 }
@@ -152,7 +162,13 @@ fn may_type(hub: &Arc<Hub>, a: &Agent, pty: &str) -> Option<Failure> {
 }
 
 /// Words of the agent `a` for a chat: refused by the same rules, else said to be another agent's.
-fn may_say(hub: &Arc<Hub>, a: &Agent, conversation: &str, text: &mut String) -> Option<Failure> {
+fn may_say(
+    hub: &Arc<Hub>,
+    a: &Agent,
+    conversation: &str,
+    text: &mut String,
+    shown: &mut Option<Box<Shown>>,
+) -> Option<Failure> {
     let key = who::chat_key(conversation);
     hub.mail.with(hub, |store| {
         let rows = directory::rows(hub, store, Some(a));
@@ -163,6 +179,10 @@ fn may_say(hub: &Arc<Hub>, a: &Agent, conversation: &str, text: &mut String) -> 
         }
         crate::chat::delegate::asked(hub, &a.key, conversation);
         if !text.is_empty() {
+            *shown = Some(Box::new(Shown {
+                text: text.clone(),
+                from: Some(From::new(Role::Agent, &me.name)),
+            }));
             *text = deliver::envelope_of(&me.name, text);
         }
         None

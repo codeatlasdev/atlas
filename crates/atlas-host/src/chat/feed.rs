@@ -139,7 +139,12 @@ fn said_in(log: &str) -> Vec<(bool, String)> {
     lines(log)
         .filter_map(|v| {
             if let Some(t) = v["prompt"]["text"].as_str() {
-                return Some((true, t.to_string()));
+                // Another agent's words are not handed on as the person's.
+                let said = match v["prompt"]["from"]["name"].as_str() {
+                    Some(name) => crate::mail::envelope_of(name, t),
+                    None => t.to_string(),
+                };
+                return Some((true, said));
             }
             // A helper's words are not the agent's.
             (v["event"]["type"] == "message" && v["event"]["parent"].is_null())

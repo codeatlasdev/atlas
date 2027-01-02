@@ -55,6 +55,8 @@
 		/** The place's own rows around a turn whose input says `before` / `after`. */
 		turnBefore?: Snippet<[string]> | undefined;
 		turnAfter?: Snippet<[string]> | undefined;
+		/** What stands where the input's `marks` say. */
+		mark?: Snippet<[string]> | undefined;
 		/** Replaces the card of a call still held; the receipt of an answered one stays. */
 		approval?: Snippet<[string, string]> | undefined;
 		errorActions?: Snippet<[string]> | undefined;
@@ -204,6 +206,8 @@
 		<ChildRow item={b.item} now={b.now} said={b.said} onopen={actions.openChild} />
 	{:else if b.kind === "before"}
 		{@render snippets.turnBefore?.(turn)}
+	{:else if b.kind === "mark"}
+		{@render snippets.mark?.(b.id)}
 	{:else if b.kind === "after"}
 		{@render snippets.turnAfter?.(turn)}
 	{:else if b.kind === "approval" && b.item.decision === undefined && snippets.approval}

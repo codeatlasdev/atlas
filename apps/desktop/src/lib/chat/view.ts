@@ -16,7 +16,7 @@ import type {
 import { inFolder } from "./folder.ts";
 import { beforeOf } from "./pictures.ts";
 import { categoryOf, isPlanTool, type Category } from "./tools.ts";
-import type { FileDelta, Phase, PictureRef, PlanItem, WaitOn } from "./wire.ts";
+import type { FileDelta, From, Phase, PictureRef, PlanItem, WaitOn } from "./wire.ts";
 
 export interface Question {
 	question: string;
@@ -51,6 +51,8 @@ export interface Trust {
 }
 
 export interface Sent {
+	/** Another agent wrote it: it is drawn as theirs, never as the person's. */
+	from?: From;
 	/** Who it went to, where that is not everyone. */
 	to?: string;
 	text: string;
@@ -68,6 +70,12 @@ export interface Sent {
 	/** How far the newest message got while nothing answers it: with hostd (`sent`), or with the engine (`got`). */
 	receipt?: "sent" | "got";
 	error?: string;
+}
+
+/** A line of the place's own that stands among the turn's items at its time. */
+export interface Mark {
+	id: string;
+	at: number;
 }
 
 /** What a place knows of a turn besides its events (the crew task, or the project chat's prompt). */
@@ -96,6 +104,8 @@ export interface TurnInput {
 	/** The place has rows of its own before the message, or after the last block (`ThreadSnippets`). */
 	before?: boolean;
 	after?: boolean;
+	/** Oldest first. */
+	marks?: readonly Mark[];
 	/** Nothing is started and the message waits until the person says yes. */
 	trust?: Trust;
 	/** A later message waits on the same trust and its turn shows the one card. */
@@ -175,6 +185,7 @@ export type Block =
 	/** `unconfirmed`: nothing of the turn proves the engine got the message, so sending it again is the way out. */
 	| { kind: "cut"; key: string; unconfirmed?: true }
 	| { kind: "before" | "after"; key: string }
+	| { kind: "mark"; key: string; id: string }
 	| { kind: "trust"; key: string; trust: Trust }
 	| { kind: "error"; key: string; error: NonNullable<TurnInput["error"]> };
 
@@ -466,6 +477,18 @@ function helpersOf(items: readonly Item[]) {
 	return { children: new Set(kids.map((i) => i.id)), spawned: new Set(kids.map((i) => i.parent)) };
 }
 
+/** When an item happened; a plan has no time of its own. */
+const timeOf = (i: Item) =>
+	i.kind === "tool" || i.kind === "reasoning" || i.kind === "child"
+		? i.startedAt
+		: i.kind === "approval"
+			? i.heldAt
+			: i.kind === "plan"
+				? undefined
+				: i.at;
+
+const markBlock = ({ id }: Mark): Block => ({ kind: "mark", key: `x:${id}`, id });
+
 /** The items of a turn as blocks, in order. Words are never inside a group; what needs a person breaks one. */
 function blocksOf(
 	items: readonly Item[],
@@ -497,7 +520,18 @@ function blocksOf(
 		if (run.length) out.push(withPictures(stepBlock(run), run));
 		run = [];
 	};
+	// Those from before the message stand above it (`viewTurn`).
+	const marks = (input.marks ?? []).filter((k) => k.at >= (input.sent?.at ?? 0));
+	let mark = 0;
+	const marked = (until: number) => {
+		while (mark < marks.length && marks[mark]!.at < until) {
+			flush();
+			out.push(markBlock(marks[mark++]!));
+		}
+	};
 	for (const i of items) {
+		const at = marks.length ? timeOf(i) : undefined;
+		if (at !== undefined) marked(at);
 		if (i.kind === "picture") {
 			// A step's pictures ride on its line.
 			if (i.callId || staged.has(i) || i.picture === compared) continue;
@@ -533,6 +567,7 @@ function blocksOf(
 		} else if (i.kind === "said") {
 			const sent: Sent = { text: i.text, at: i.at, ...(i.images.length ? { images: i.images } : {}) };
 			if (i.state) sent.state = i.state;
+			if (i.from) sent.from = i.from;
 			out.push({ kind: "sent", key: `s:${i.id}`, sent, ...(i.state ? {} : { joined: true }) });
 		} else if (i.kind === "approval") out.push(approvalBlock(i, items));
 		else if (i.kind === "child") out.push(childBlock(i, now.get(i.id), said.get(i.id)));
@@ -542,6 +577,7 @@ function blocksOf(
 			if (ask) out.push(questionBlock(i.id, ask, i.open, input, phase));
 		}
 	}
+	marked(Infinity);
 	flush();
 	out.push(...unmatchedQuestions(input, waits, asked, phase));
 	if (stage.length) out.push(stageBlock(stage, history));
@@ -562,6 +598,7 @@ function withReply(blocks: Block[], reply: string | undefined): Block[] {
 			kind: "message",
 			id: "reply",
 			ord: Number.MAX_SAFE_INTEGER,
+			at: Number.MAX_SAFE_INTEGER,
 			text: reply,
 			last: true,
 			truncated: false,
@@ -733,6 +770,8 @@ export function viewTurn(turn: Turn | undefined, input: TurnInput, o: ViewOption
 		blocks.unshift({ kind: "sent", key: "sent", sent: unconfirmed ? bare : sent });
 	}
 
+	const early = (input.marks ?? []).filter((k) => k.at < (input.sent?.at ?? 0));
+	blocks.unshift(...early.map(markBlock));
 	if (input.before) blocks.unshift({ kind: "before", key: "before" });
 	if (input.after) blocks.push({ kind: "after", key: "after" });
 

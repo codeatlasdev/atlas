@@ -276,7 +276,24 @@ impl Inner {
 
     /// `steering`: the ones of `items` given to the running turn, which has not said it took them.
     pub(super) fn queue_value(&self) -> Value {
-        json!({"items": self.record.queue, "paused": self.record.paused, "steering": self.steering})
+        let items: Vec<Value> = self
+            .record
+            .queue
+            .iter()
+            .map(|m| {
+                let mut item = json!(m);
+                if let Some(item) = item.as_object_mut()
+                    && let Some(shown) = item.remove("shown")
+                {
+                    item.insert("text".into(), shown["text"].clone());
+                    if !shown["from"].is_null() {
+                        item.insert("from".into(), shown["from"].clone());
+                    }
+                }
+                item
+            })
+            .collect();
+        json!({"items": items, "paused": self.record.paused, "steering": self.steering})
     }
 
     /// Tell the queue as it stands, and keep it.
@@ -380,7 +397,7 @@ impl Inner {
         self.warmed = false;
         self.stopping = false;
         if self.record.title.is_none() {
-            self.record.title = super::record::title_of(&message.text);
+            self.record.title = super::record::title_of(message.words());
         }
         self.record.running = Some(message.client_id.clone());
         self.record.sending = Some(message.clone());
@@ -695,10 +712,12 @@ impl Inner {
         message: &Message,
         steer: bool,
     ) -> Map<String, Value> {
-        let mut line = map(
-            "prompt",
-            json!({"client_id": message.client_id, "text": message.text, "steer": steer}),
-        );
+        let mut prompt =
+            json!({"client_id": message.client_id, "text": message.text, "steer": steer});
+        if let Some(shown) = &message.shown {
+            super::origin::stamp(&mut prompt, shown);
+        }
+        let mut line = map("prompt", prompt);
         let message = self.loaded(hub, message.clone());
         let sent: Vec<Value> = message
             .images

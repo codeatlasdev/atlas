@@ -132,6 +132,7 @@ pub(super) fn draft(
             text,
             images,
             about: None,
+            shown: None,
         });
         if let Some(draft) = &mut draft {
             kept(cx.hub, inner, draft)?;

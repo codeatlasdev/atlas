@@ -1,82 +1,175 @@
 ---
+// The end of every page: Lia asks where to go next, as she does in the app's chat, and the answers are the links.
+import Crewmate from "./Crewmate.astro";
 import { SITE } from "../data/site";
 import { m } from "../lib/paraglide/messages.js";
-import { docPath, localeOfAstro, localizePath } from "../lib/i18n";
+import { docPath, localeOfAstro, localizePath, platformList, switchTarget, type Locale } from "../lib/i18n";
+
+interface Props {
+	/** As in Nav.astro: the real equivalents of this page per locale, for the language switch. */
+	alternates?: Partial<Record<Locale, string>>;
+	canonicalPath?: string;
+}
+const { alternates, canonicalPath } = Astro.props;
 const locale = localeOfAstro(Astro.currentLocale);
 // Every link to a page that exists in the page's language (docs, download, changelog, legal pages) follows it.
 const doc = (slug: string) => docPath(slug, locale);
 const page = (path: string) => localizePath(path, locale);
-const cols = [
-	{ h: m.footer_product(), l: [[m.nav_download(), page("/download/")], [m.nav_getting_started(), doc("getting-started")], [m.nav_changelog(), page("/changelog/")], [m.footer_releases(), SITE.releases]] },
-	{ h: m.nav_docs(), l: [[m.footer_config_reference(), doc("configuration")], [m.footer_desktop(), doc("desktop")], ["CLI", doc("cli")], ["MCP", doc("mcp")], [m.footer_troubleshooting(), doc("troubleshooting")]] },
-	{ h: m.footer_elsewhere(), l: [["GitHub", SITE.github], ["CodeAtlas", SITE.codeatlas], ["llms.txt", "/llms.txt"]] },
+const to = switchTarget(locale, alternates, canonicalPath);
+const rel = (href: string) => (href.startsWith("http") ? "noopener" : undefined);
+const next = [
+	{ icon: "M12 4v11m-5-5 5 5 5-5M5 20h14", label: m.nav_download_atlas(), hint: m.footer_download_hint({ platforms: platformList(locale) }), href: page("/download/"), main: true },
+	{ icon: "M5 21V4h12l-2.5 4L17 12H5", label: m.nav_getting_started(), hint: m.nav_getting_started_hint(), href: doc("getting-started") },
+	{ icon: "M12 3l2.2 6.3L20.5 12l-6.3 2.7L12 21l-2.2-6.3L3.5 12l6.3-2.7z", label: m.nav_changelog(), hint: m.nav_changelog_hint(), href: page("/changelog/") },
+	{ icon: "M8 7l-5 5 5 5M16 7l5 5-5 5", label: "GitHub", hint: m.nav_github_hint(), href: SITE.github },
+];
+const groups = [
+	{ title: m.footer_app(), links: [[m.footer_computer(), doc("desktop")], [m.footer_phone(), doc("mobile")], [m.footer_server(), doc("crew")], [m.footer_terminal(), doc("tui")]] },
+	{ title: m.home_how_dev(), links: [["CLI", doc("cli")], ["atlas.yaml", doc("configuration")], ["MCP", doc("mcp")], ["llms.txt", "/llms.txt"]] },
+	{ title: m.docs_chrome_group_help(), links: [[m.footer_faq(), doc("faq")], [m.footer_troubleshooting(), doc("troubleshooting")]] },
 ];
 ---
 <footer class="site-foot">
-	<div class="wrap top">
-		<div class="sig"><span class="tile" aria-hidden="true"><img src="/favicon.svg" alt="" width="96" height="96" loading="lazy" decoding="async" /></span><p class="sign display" aria-hidden="true">atlas</p></div>
-		<div class="cols">
-			{cols.map((c) => (
-				<nav aria-label={c.h}>
-					<h2>{c.h}</h2>
-					<ul>{c.l.map(([t, h]) => <li><a class="ln" href={h} rel={h.startsWith("http") ? "noopener" : undefined}>{t}</a></li>)}</ul>
+	<div class="wrap">
+		<div class="ask">
+			<Crewmate who="lia" state="asks" class="face" />
+			<div class="bubble">
+				<h2 class="display">{m.footer_ask()}</h2>
+				<ul class="next">
+					{next.map((n) => (
+						<li><a href={n.href} rel={rel(n.href)} class:list={{ main: n.main }}>
+							<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={n.icon} /></svg>
+							<b>{n.label}</b><span>{n.hint}</span>
+						</a></li>
+					))}
+				</ul>
+			</div>
+		</div>
+		<div class="groups">
+			{groups.map((g) => (
+				<nav aria-label={g.title}>
+					<h3>{g.title}</h3>
+					<ul>{g.links.map(([label, href]) => <li><a href={href} rel={rel(href!)}>{label}</a></li>)}</ul>
 				</nav>
 			))}
 		</div>
-	</div>
-	<div class="wrap legal">
-		<span>{m.footer_license()}</span>
-		<a class="ln" href={page("/code-signing-policy/")}>{m.footer_code_signing()}</a>
-		<a class="ln" href={page("/privacy/")}>{m.footer_privacy()}</a>
+		<div class="end">
+			<p class="brand"><img src="/favicon.svg" alt="" width="28" height="28" loading="lazy" decoding="async" /><b>Atlas</b><a href={page("/changelog/")} data-version hidden><i class="dot go" aria-hidden="true"></i><span></span></a>{to && <a class="lang" href={to.path} lang={to.locale} hreflang={to.locale}>{m.nav_language_switch()}</a>}</p>
+			<ul>
+				<li class="license">{m.footer_license()}</li>
+				<li><a href={page("/privacy/")}>{m.footer_privacy_link()}</a></li>
+				<li><a href={page("/code-signing-policy/")}>{m.footer_signing_link()}</a></li>
+				<li><a href={SITE.codeatlas} rel="noopener">CodeAtlas</a></li>
+			</ul>
+		</div>
 	</div>
 </footer>
+<script>
+	import "../lib/locale-client";
+	import { m } from "../lib/paraglide/messages.js";
+	// The newest version, asked when the footer comes near: a release shows here without a site deploy. No answer, no number.
+	const at = document.querySelector<HTMLAnchorElement>("[data-version]");
+	if (at) {
+		const near = new IntersectionObserver(async ([e]) => {
+			if (!e?.isIntersecting) return;
+			near.disconnect();
+			const res = await fetch("/release.json", { headers: { accept: "application/json" } }).catch(() => null);
+			const version: unknown = res?.ok ? (await res.json().catch(() => null))?.version : undefined;
+			if (typeof version !== "string") return;
+			at.querySelector("span")!.textContent = version;
+			at.title = m.footer_version({ version });
+			at.setAttribute("aria-label", at.title);
+			at.hidden = false;
+		}, { rootMargin: "400px" });
+		near.observe(at.closest("footer")!);
+	}
+</script>
 <style>
 	/* The footer is always the deep-cobalt surface, whatever the page theme is (paper docs, changelog, 404 included).
 	   It declares its own ground AND its own text tokens; nothing is inherited from <body>. */
 	.site-foot {
 		--bg: var(--blue-deep);
 		--fg: var(--white);
-		--fg-2: rgb(255 255 255 / 0.78);
+		--fg-2: rgb(255 255 255 / 0.8);
 		--line: var(--blue-line);
+		--tile: rgb(255 255 255 / 0.09);
 		color-scheme: dark;
 		background: var(--bg);
 		color: var(--fg);
 		position: relative;
-		padding: clamp(4rem, 9vw, 8rem) 0 calc(2rem + env(safe-area-inset-bottom));
-		overflow: hidden;
+		padding: clamp(2.5rem, 5vw, 4.5rem) 0 calc(1.4rem + env(safe-area-inset-bottom));
+		overflow: clip;
 	}
-	.top { display: grid; grid-template-columns: 1.2fr 1.6fr; gap: 3rem; align-items: end; }
-	.sig { display: flex; align-items: flex-end; gap: clamp(0.8rem, 2vw, 1.6rem); }
-	.tile { display: grid; place-items: center; flex: none; width: clamp(4rem, 9vw, 8rem); aspect-ratio: 1; background: #fff; border-radius: 14%; margin-bottom: 0.4rem; }
-	.tile img { width: 72%; height: auto; }
-	.sign { font-size: clamp(5.5rem, 17vw, 15rem); line-height: 0.78; margin: 0 0 -0.04em -0.04em; font-stretch: 62%; letter-spacing: -0.02em; color: var(--white); }
-	.cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; padding-bottom: 0.8rem; }
-	h2 { font-family: var(--font); font-size: 1rem; font-weight: 800; font-stretch: 80%; margin: 0 0 0.9rem; color: var(--fg); }
-	ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
-	li a { color: var(--fg-2); font-size: 0.97rem; }
-	li a:hover { color: var(--white); }
-	.legal { margin-top: 3rem; padding-top: 1.2rem; border-top: 1px solid var(--line); color: var(--fg-2); font-size: 0.9rem; display: flex; flex-wrap: wrap; gap: 0.4rem 1.6rem; }
-	.legal a { color: var(--fg-2); text-decoration: underline; text-underline-offset: 0.2em; }
-	.legal a:hover { color: var(--white); }
-	@media (max-width: 860px) {
-		.top { grid-template-columns: 1fr; gap: 2.2rem; }
-		.cols { grid-template-columns: 1fr 1fr; gap: 1.8rem 1.4rem; }
-		.sign { font-size: clamp(5.5rem, 30vw, 12rem); }
+	ul { list-style: none; margin: 0; padding: 0; }
+	a { text-decoration: none; }
+	.ask { display: grid; grid-template-columns: clamp(8rem, 15vw, 14rem) minmax(0, 1fr); gap: clamp(1rem, 2.5vw, 2.2rem); align-items: center; }
+	/* What she says: a message of the chat, with its tail on her side. */
+	.bubble { position: relative; padding: clamp(1.2rem, 2.2vw, 2rem); border-radius: 22px; background: var(--tile); }
+	.bubble::before { content: ""; position: absolute; left: -13px; top: 50%; width: 14px; height: 26px; margin-top: -13px; background: inherit; clip-path: polygon(100% 0, 0 50%, 100% 100%); }
+	h2.display { font-size: clamp(2.2rem, 3.8vw, 3.6rem); }
+	.next { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.7rem; margin-top: 1.3rem; }
+	.next a { display: grid; align-content: start; gap: 0.25rem; height: 100%; padding: 1rem; border-radius: 14px; background: var(--tile); transition: background 0.15s, transform 0.15s; }
+	.next svg { margin-bottom: 0.7rem; }
+	.next b { font-size: 1.2rem; font-weight: 800; font-stretch: 78%; line-height: 1.15; }
+	.next span { color: var(--fg-2); font-size: 0.95rem; line-height: 1.35; }
+	.next .main { background: var(--blue); }
+	.groups { display: flex; justify-content: space-between; gap: 1.5rem; margin-top: clamp(1.6rem, 3vw, 2.6rem); }
+	h3 { margin: 0 0 0.6rem; font-size: 1rem; font-weight: 800; font-stretch: 80%; }
+	.groups ul { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+	.groups a { display: flex; align-items: center; min-height: 44px; padding: 0 0.85rem; border-radius: 12px; background: var(--tile); color: var(--fg); font-size: 0.97rem; white-space: nowrap; transition: background 0.15s; }
+	.end { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3rem 2rem; margin-top: clamp(1.4rem, 2.6vw, 2.2rem); padding-top: 0.8rem; border-top: 1px solid var(--line); font-size: 0.92rem; color: var(--fg-2); }
+	.brand { display: flex; align-items: center; gap: 0.6rem; margin: 0; min-height: 44px; }
+	.brand img { padding: 3px; border-radius: 7px; background: #fff; }
+	.brand b { color: var(--fg); font-size: 1.2rem; font-weight: 800; font-stretch: 75%; }
+	.brand a { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 44px; }
+	.brand a[hidden] { display: none; }
+	.brand .lang { margin-left: 0.6rem; }
+	.brand i { width: 0.55rem; height: 0.55rem; }
+	.end ul { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1.4rem; }
+	.end li a { display: inline-flex; align-items: center; min-height: 44px; }
+	.end a { color: inherit; }
+	@media (hover: hover) {
+		.next a:hover { background: rgb(255 255 255 / 0.18); transform: translateY(-3px); }
+		.next .main:hover { background: color-mix(in srgb, var(--blue) 82%, #fff); }
+		.groups a:hover { background: rgb(255 255 255 / 0.2); }
+		.end a:hover { color: var(--white); text-decoration: underline; text-underline-offset: 0.25em; }
 	}
-	/* Touch: each link is a 44px row */
-	@media (pointer: coarse) {
-		ul { gap: 0; }
-		li a { display: flex; align-items: center; min-height: 44px; font-size: 1rem; }
-		.legal { font-size: 0.95rem; line-height: 1.6; }
-		.legal a { display: inline-flex; align-items: center; min-height: 44px; }
+	.next a:active, .groups a:active { background: rgb(255 255 255 / 0.24); }
+	/* Too narrow for the three groups side by side: one line each, its name in front. */
+	@media (max-width: 1320px) {
+		.groups { flex-direction: column; gap: 0.7rem; }
+		.groups nav { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); align-items: center; }
+		h3 { margin: 0; }
+		.groups li { flex: 1; }
+		.groups a { justify-content: center; }
 	}
+	@media (max-width: 1000px) {
+		.next { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	}
+	/* Phones: she stands beside the question, the four answers are two by two, and the rest are chips that fill the line. */
 	@media (max-width: 640px) {
-		.site-foot { padding-top: 2.4rem; }
-		.top { gap: 1.6rem; }
-		.sig { align-items: center; }
-		.tile { width: 3.4rem; margin: 0; }
-		.sign { font-size: 3.6rem; }
-		.cols { gap: 1.4rem 1rem; padding-bottom: 0; }
-		.legal { margin-top: 1.4rem; }
+		.site-foot { padding-top: 1.4rem; }
+		.ask { grid-template-columns: 5.4rem minmax(0, 1fr); gap: 0 0.9rem; }
+		.bubble { display: contents; }
+		.bubble::before { content: none; }
+		h2.display { position: relative; justify-self: start; padding: 0.7rem 1rem 0.8rem; border-radius: 16px; background: var(--tile); font-size: clamp(1.7rem, 8vw, 2.2rem); white-space: nowrap; }
+		h2.display::before { content: ""; position: absolute; left: -10px; top: 50%; width: 11px; height: 20px; margin-top: -10px; background: inherit; clip-path: polygon(100% 0, 0 50%, 100% 100%); }
+		.next { grid-column: 1 / -1; gap: 0.5rem; margin-top: 0.9rem; }
+		.next a { grid-template-columns: auto minmax(0, 1fr); align-items: center; align-content: center; gap: 0.45rem; min-height: 60px; padding: 0.6rem 0.65rem; }
+		.next svg { width: 20px; height: 20px; margin: 0; }
+		.next b { font-size: min(1.1rem, 4.3vw); }
+		.next span { display: none; }
+		.groups { gap: 1rem; margin-top: 1.3rem; }
+		.groups nav { display: block; }
+		h3 { margin-bottom: 0.5rem; }
+		.groups ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.4rem; }
+		.groups nav:nth-child(2) ul { grid-template-columns: repeat(4, auto); }
+		.groups a { padding: 0 0.4rem; font-size: min(0.97rem, 3.9vw); }
+		.end { margin-top: 1.2rem; padding-top: 0.4rem; }
+		.brand { flex: 1 0 100%; }
+		.brand .lang { margin-left: auto; }
+		.end ul { flex: 1; justify-content: space-between; column-gap: 0.5rem; font-size: min(0.92rem, 3.7vw); }
+		.license { flex: 1 0 100%; }
 	}
+	@media (prefers-reduced-motion: reduce) { .next a { transition: none; } .next a:hover { transform: none; } }
 </style>

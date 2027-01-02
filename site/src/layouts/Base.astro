@@ -89,7 +89,7 @@ const pageLd = jsonLd === undefined ? [] : Array.isArray(jsonLd) ? jsonLd : [jso
 		<a class="skip" href="#main">{m.base_skip_to_content()}</a>
 		<Nav alternates={alternates} canonicalPath={canonicalPath} />
 		<main id="main"><slot /></main>
-		<Footer />
+		<Footer alternates={alternates} canonicalPath={canonicalPath} />
 		<slot name="scripts" />
 		<style is:global>
 			.skip { position: absolute; left: -999px; top: 0; background: var(--white); color: var(--ink); padding: 0.6rem 1rem; z-index: 100; font-weight: 700; }

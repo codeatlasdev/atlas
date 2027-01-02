@@ -1,13 +1,19 @@
 {
   "pt-BR": {
+    "footer_app": "f2711aea90e5",
+    "footer_ask": "ac9a41691818",
     "footer_code_signing": "c6b55d111267",
-    "footer_config_reference": "c39673e963a4",
-    "footer_desktop": "2f28f5197446",
-    "footer_elsewhere": "f7c1bb194c38",
+    "footer_computer": "7b5e7c7c537a",
+    "footer_download_hint": "1d98c5d559df",
+    "footer_faq": "7d3acae7cb44",
     "footer_license": "ae6711ffd807",
+    "footer_phone": "82f7e7b1afa8",
     "footer_privacy": "ff4dc63bcd9a",
-    "footer_product": "bf8ebcc8c11a",
-    "footer_releases": "51b3be9d0618",
-    "footer_troubleshooting": "05306168d70f"
+    "footer_privacy_link": "d4e11841abf2",
+    "footer_server": "08897c919cd3",
+    "footer_signing_link": "a7d5ff313132",
+    "footer_terminal": "913f5fbc86aa",
+    "footer_troubleshooting": "05306168d70f",
+    "footer_version": "e729ed65697a"
   }
 }

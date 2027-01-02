@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Dialog } from "@codeatlasdev/ui";
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { escapeEvent, primaryEvent } from "./flow.ts";
 	import Welcome from "./Welcome.svelte";
@@ -28,17 +29,17 @@
 		await onboarding.finishWelcome();
 	}
 
-	/** Esc backs out one step; Enter runs the step's primary action unless a control already has focus. */
+	/** Esc (the layer's) backs out one step. */
+	function escape() {
+		const ev = escapeEvent(welcome.phase);
+		if (!ev) return;
+		if (ev.t === "cancel") void welcome.cancelScan();
+		else void finish();
+	}
+
+	/** Enter runs the step's primary action unless a control already has focus. */
 	function onkeydown(e: KeyboardEvent) {
 		if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
-		if (e.key === "Escape") {
-			const ev = escapeEvent(welcome.phase);
-			if (!ev) return;
-			e.preventDefault();
-			if (ev.t === "cancel") void welcome.cancelScan();
-			else void finish();
-			return;
-		}
 		if (e.key !== "Enter") return;
 		if ((e.target as HTMLElement | null)?.closest("button, input, a, [role=checkbox]")) return;
 		const act = primaryEvent(welcome.phase);
@@ -53,18 +54,36 @@
 
 <svelte:window {onkeydown} />
 
-<div class="first" data-native-cover role="dialog" aria-label={m.onboarding_welcome_dialog()}>
-	<div class="drag" data-tauri-drag-region></div>
-	<Welcome onfinish={() => void finish()} onskip={() => void finish()} />
-</div>
+<Dialog
+	bind:open={() => true, escape}
+	chromeless
+	size="full"
+	class="first-run"
+	title={m.onboarding_welcome_dialog()}
+>
+	<div class="first">
+		<div class="drag" data-tauri-drag-region></div>
+		<Welcome onfinish={() => void finish()} onskip={() => void finish()} />
+	</div>
+</Dialog>
 
 <style>
-	.first {
-		position: fixed;
-		inset: 0;
-		z-index: 80;
-		/* Opaque: a full-window blur recomposites the transparent window on every frame beneath it. */
+	/* Opaque: a full-window blur recomposites the transparent window on every frame beneath it. */
+	:global(dialog.ca-dialog.first-run) {
 		background: var(--ca-surface-base);
+		animation: none;
+		padding: 0;
+		border: 0;
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
+	:global(dialog.ca-dialog.first-run::backdrop) {
+		backdrop-filter: none;
+		-webkit-backdrop-filter: none;
+	}
+	.first {
+		position: relative;
+		height: 100%;
 		animation: fade 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
 	}
 	.drag {

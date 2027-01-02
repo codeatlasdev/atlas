@@ -84,7 +84,7 @@
 					{m.onboarding_welcome_palette_hint({ key: shortcutFor("command_palette::Toggle") ?? "" })}
 					<span aria-hidden="true">·</span>
 				{/if}
-				<button class="link" onclick={() => runCommand("atlas::Help")}>
+				<button class="link" onclick={() => runCommand("atlas::KeyboardShortcuts")}>
 					{m.onboarding_welcome_shortcuts()}
 				</button>
 				<span aria-hidden="true">·</span>

@@ -48,6 +48,7 @@
 	"help_cmd_machine_queue_wait": "Wait for a detached job",
 	"help_cmd_machine_remove": "Forget a computer and take away its access",
 	"help_cmd_machine_rename": "Name a computer",
+	"help_cmd_machine_sessions": "What the terminal host keeps running",
 	"help_cmd_machine_share": "Let another computer of yours use this one",
 	"help_cmd_machine_status": "CPU, memory and disk now",
 	"help_cmd_machine_why": "Who is using the computer",

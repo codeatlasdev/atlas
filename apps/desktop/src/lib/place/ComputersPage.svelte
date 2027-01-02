@@ -12,10 +12,10 @@
 	import ServerConnect from "#lib/place/ServerConnect.svelte";
 	import Grow from "#lib/place/Grow.svelte";
 	import MyComputers, { page as mine } from "#lib/place/MyComputers.svelte";
+	import PendingSetup from "#lib/crew/onboarding/PendingSetup.svelte";
 	import ViewHeader from "#lib/crew/ViewHeader.svelte";
 	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
 	import { dedupeBy } from "#lib/dedupe.ts";
-	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import Group from "#lib/settings/Group.svelte";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
@@ -43,7 +43,6 @@
 <section class="computers" aria-labelledby="computers-title">
 	<ViewHeader>
 		{#snippet start()}
-			<ShowSidebar />
 			<h2 id="computers-title">{m.place_computers_title()}</h2>
 		{/snippet}
 		{#snippet end()}
@@ -70,6 +69,7 @@
 	</ViewHeader>
 	<div class="body">
 		<div class="column">
+			<PendingSetup />
 			<!-- The servers stand between the list and what is read later, which would push them down. -->
 			<MyComputers>
 				{#snippet children(onuse, onforget)}

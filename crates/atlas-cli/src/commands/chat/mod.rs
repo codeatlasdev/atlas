@@ -546,16 +546,22 @@ fn refuse_path_from_here(command: &ChatCommand) -> Result<(), Fail> {
     Ok(())
 }
 
+/// What only a person does. A terminal takes the session over, and the raw frames hold what the thread left out.
+fn for_a_person(command: &ChatCommand) -> bool {
+    match command {
+        ChatCommand::Answer(_) | ChatCommand::Trust { .. } => true,
+        ChatCommand::Switch(a) => a.mode.is_some(),
+        ChatCommand::Delete { dry_run, .. } => !dry_run,
+        ChatCommand::Open(a) => a.terminal && !a.dry_run,
+        ChatCommand::Export { debug, .. } => *debug,
+        _ => false,
+    }
+}
+
 async fn run(command: ChatCommand, there: Option<HostClient>, json: bool) -> Result<(), Fail> {
     // Refused before anything is asked of hostd.
-    match &command {
-        ChatCommand::Answer(_) | ChatCommand::Trust { .. } => person_only()?,
-        ChatCommand::Switch(a) if a.mode.is_some() => person_only()?,
-        ChatCommand::Delete { dry_run: false, .. } => person_only()?,
-        // A terminal takes the session over, and the raw frames hold what the thread left out.
-        ChatCommand::Open(a) if a.terminal && !a.dry_run => person_only()?,
-        ChatCommand::Export { debug: true, .. } => person_only()?,
-        _ => {}
+    if for_a_person(&command) {
+        person_only()?;
     }
     if there.is_some() {
         refuse_path_from_here(&command)?;
@@ -642,7 +648,7 @@ async fn run(command: ChatCommand, there: Option<HostClient>, json: bool) -> Res
             export::export(&host, &conversation, format, output.as_deref(), debug).await?;
         }
         ChatCommand::Trust { dir, agent, digest } => {
-            trust(&host, &dir, agent, digest, json).await?;
+            trust(&host, &dir, agent, digest, json).await?
         }
     }
     Ok(())

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { Button, Kbd } from "@codeatlasdev/ui";
 	import { Compass, Keyboard, ListChecks } from "@lucide/svelte";
-	import { shortcutFor } from "#lib/keymap.svelte.ts";
 	import Group from "#lib/settings/Group.svelte";
 	import Row from "#lib/settings/Row.svelte";
 	import { updates } from "#lib/stores/updates.svelte.ts";
@@ -36,8 +35,8 @@
 		description={m.onboarding_help_settings_shortcuts_description()}
 	>
 		{#snippet lead()}<Keyboard size={16} />{/snippet}
-		<Kbd>{shortcutFor("atlas::Help") ?? "?"}</Kbd>
-		<Button variant="glass" size="sm" onclick={() => run(() => (onboarding.helpOpen = true))}>
+		<Kbd>{"?"}</Kbd>
+		<Button variant="glass" size="sm" onclick={() => run(() => (onboarding.shortcutsOpen = true))}>
 			{m.onboarding_help_settings_open_shortcuts()}
 		</Button>
 	</Row>

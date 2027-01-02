@@ -1,5 +1,5 @@
 <script lang="ts">
-	/** The crew dialogs that open over any view: the integrations catalog, the tour and "New task". */
+	/** The crew dialogs that open over any view: the integrations catalog, the server setup and "New task". */
 	import Lazy from "#lib/components/Lazy.svelte";
 	import Contain from "#lib/errors/Contain.svelte";
 	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
@@ -38,16 +38,13 @@
 {/if}
 {#if crewOnboarding.open}
 	<Contain
-		where="Crew tour"
+		where="Crew setup"
 		variant="overlay"
 		identity={crewOnboarding.open}
 		close={() => (crewOnboarding.open = false)}
 	>
-		<!-- Shown once (or on a replay): its screens and messages load when it opens, not at startup. -->
-		<Lazy
-			load={() => import("#lib/crew/onboarding/CrewOnboarding.svelte")}
-			props={{ ondone: () => (crewOnboarding.open = false) }}
-		/>
+		<!-- Its screens and messages load when it opens, not at startup. -->
+		<Lazy load={() => import("#lib/crew/onboarding/SetupHost.svelte")} props={{}} />
 	</Contain>
 {/if}
 {#if newTaskSeen}

@@ -12,7 +12,6 @@
 	import ServerStatus from "#lib/crew/workspace/ServerStatus.svelte";
 	import { useFirstRead } from "#lib/place/firstRead.svelte.ts";
 	import WaitingRows from "#lib/place/WaitingRows.svelte";
-	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import Art from "#lib/art/Art.svelte";
 	import { openAgents } from "#lib/stores/openAgents.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
@@ -54,7 +53,6 @@
 <section class="attention" aria-labelledby="attention-title">
 	<ViewHeader>
 		{#snippet start()}
-			<ShowSidebar />
 			<h2 id="attention-title">{m.chat_decision_region()}</h2>
 		{/snippet}
 	</ViewHeader>

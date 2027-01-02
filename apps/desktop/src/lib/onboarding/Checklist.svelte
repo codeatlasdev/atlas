@@ -2,6 +2,8 @@
 	import { Kbd } from "@codeatlasdev/ui";
 	import { Check, ChevronDown, X } from "@lucide/svelte";
 	import { slide } from "svelte/transition";
+	import { crewOnboarding } from "#lib/crew/crewOnboarding.svelte.ts";
+	import { pendingSetup, pendingState } from "#lib/crew/onboarding/pending.ts";
 	import { docsPage } from "#lib/crew/onboarding/docsLinks.ts";
 	import { runCommand, liveShortcut } from "#lib/keymap.svelte.ts";
 	import CornerCard from "#lib/shell/CornerCard.svelte";
@@ -24,6 +26,7 @@
 			!onboarding.state.checklist.dismissed &&
 			!onboarding.tourOpen,
 	);
+	let pending = $derived(pendingSetup());
 	// The coordinator folds it to this header while a toast is up and opens it again after (when the user had it open).
 	let open = $derived(!(corner.plan.checklist?.collapsed ?? true));
 
@@ -102,6 +105,15 @@
 						</li>
 					{/each}
 				</ul>
+				{#if pending}
+					<button class="item resume" onclick={() => crewOnboarding.resume()}>
+						<span class="box"></span>
+						<span class="text">
+							<span class="label">{m.onboarding_pending_title({ name: pending.name })}</span>
+							<small class="why">{pendingState(pending.state)}</small>
+						</span>
+					</button>
+				{/if}
 				<a class="docs" href={docsPage("getting-started")} target="_blank" rel="noreferrer">
 					{m.crew_onboarding_docs()}
 				</a>

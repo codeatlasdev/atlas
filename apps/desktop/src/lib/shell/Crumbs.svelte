@@ -26,6 +26,13 @@
 		const bare = delta < 0 ? m.common_action_back() : m.shell_chrome_crumbs_forward();
 		const v = shell.target(delta);
 		if (!v) return bare;
+		if (v.page) {
+			const place = v.page.name();
+			if (!place) return bare;
+			return delta < 0
+				? m.shell_chrome_crumbs_back_to({ place })
+				: m.shell_chrome_crumbs_forward_to({ place });
+		}
 		const t = v.tabId ? ws.tab(v.tabId) : undefined;
 		const tl = t ? tabName(t) : "";
 		const project = store.projects.find((p) => p.id === ws.home(v.worktreeId))?.name ?? "";

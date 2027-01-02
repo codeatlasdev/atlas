@@ -12,7 +12,11 @@
     "cli_folder_move_about": "8c89f93df249",
     "cli_folder_move_arg_item": "ad8109492116",
     "cli_folder_move_arg_to": "e5af53201fd9",
+    "cli_folder_pin_about": "b03b4209ad54",
+    "cli_folder_pin_arg_item": "ad8109492116",
     "cli_folder_rename_about": "f96df68dab0e",
-    "cli_folder_rename_arg_folder": "3caa2cf7790f"
+    "cli_folder_rename_arg_folder": "3caa2cf7790f",
+    "cli_folder_unpin_about": "8928fea909f3",
+    "cli_folder_unpin_arg_item": "ad8109492116"
   }
 }

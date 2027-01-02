@@ -23,7 +23,15 @@
 		name,
 		update: given,
 		ownerOnly = null,
-	}: { hostKey: string; name: string; update?: ServerUpdate; ownerOnly?: string | null } = $props();
+		waiting = 0,
+	}: {
+		hostKey: string;
+		name: string;
+		update?: ServerUpdate;
+		ownerOnly?: string | null;
+		/** Things of this server that wait for the person, listed under this piece: it never says there is nothing to do. */
+		waiting?: number;
+	} = $props();
 
 	const appVersion = $derived(updates.info?.app.version ?? null);
 	// Made once per row, never from a prop default (a derivation): see BrowsersRow.
@@ -111,7 +119,9 @@
 						: mode === "files" || mode === "behind"
 							? m.crew_access_hero_behind({ server })
 							: mode === "current"
-								? m.crew_access_hero_current({ server })
+								? waiting > 0
+									? m.crew_server_page_home_waits_title({ server, count: waiting })
+									: m.crew_access_hero_current({ server })
 								: mode === "ahead"
 									? m.crew_access_state_ahead()
 									: m.crew_access_state_unknown(),
@@ -120,7 +130,9 @@
 	const body = $derived.by(() => {
 		if (crew.isJoined(hostKey)) return m.crew_access_hero_joined({ server });
 		if (ownerOnly) return ownerOnly;
-		if (mode === "updating" || mode === "checking") return "";
+		// An update somebody else started has no steps to show: what happens next is said instead.
+		if (mode === "updating") return u.running ? "" : m.crew_workspace_sidebar_updating_back();
+		if (mode === "checking") return "";
 		if (mode === "failed") {
 			if (u.phase === "down") return m.crew_access_down({ target });
 			if (u.phase === "rolledBack")
@@ -139,7 +151,9 @@
 			? u.progress.rollback
 				? m.crew_access_rollback_done({ version: u.endedOn })
 				: m.crew_access_done({ version: u.endedOn })
-			: m.crew_access_hero_current_body();
+			: waiting > 0
+				? m.crew_server_page_home_waits()
+				: m.crew_access_hero_current_body();
 	});
 	const elapsed = $derived(u.running ? Math.max(0, Math.floor((now - u.startedAt) / 1000)) : 0);
 

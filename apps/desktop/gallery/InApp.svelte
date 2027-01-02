@@ -48,10 +48,7 @@
 	<Part {...props} />
 {/if}
 {#if crewOnboarding.open}
-	<Lazy
-		load={() => import("#lib/crew/onboarding/CrewOnboarding.svelte")}
-		props={{ ondone: () => (crewOnboarding.open = false) }}
-	/>
+	<Lazy load={() => import("#lib/crew/onboarding/SetupHost.svelte")} props={{}} />
 {/if}
 <!-- What the app answers "Settings" with. -->
 {#if updates.open}

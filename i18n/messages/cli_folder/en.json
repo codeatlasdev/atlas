@@ -11,6 +11,10 @@
 	"cli_folder_move_about": "Put a chat or a crewmate in a folder",
 	"cli_folder_move_arg_item": "chat:<conversation> or crewmate:<server>/<id>",
 	"cli_folder_move_arg_to": "The folder's name or id; left out, it goes back to the list",
+	"cli_folder_pin_about": "Pin a chat or a crewmate of the project: it is shown first, also while closed",
+	"cli_folder_pin_arg_item": "chat:<conversation> or crewmate:<server>/<id>",
 	"cli_folder_rename_about": "Give a folder another name",
-	"cli_folder_rename_arg_folder": "Its name or id"
+	"cli_folder_rename_arg_folder": "Its name or id",
+	"cli_folder_unpin_about": "Take a pin away",
+	"cli_folder_unpin_arg_item": "chat:<conversation> or crewmate:<server>/<id>"
 }

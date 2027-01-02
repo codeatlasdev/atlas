@@ -15,17 +15,17 @@ infra:
   compose_file: docker-compose.yml   # `docker compose -f <file> up -d` before apps; never `down`
 services:
   database:                     # no command = externally managed (docker), only port-watched
-    port: 24312                 # host port mapped in compose ("24312:5432"); block 24310-24319
+    port: 24312                 # fixed: the host port the compose file maps ("24312:5432")
     hide_logs: true             # no tab, not in the All tab
   migrate:
     command: bun run db:migrate # run as `sh -c`; cd, &&, pipes work
     oneshot: true               # exit 0 = success
     depends_on: { database: healthy }
   api:
-    command: cd apps/api && air
+    command: air
     dir: apps/api               # working dir relative to project root
-    port: 24310                 # project block 24310-24319 (see Ports); injected as PORT
-    health: http://localhost:24310/health  # real GET; 2xx/3xx healthy; same number, no ${PORT}
+    port: auto                  # a free port for this checkout, kept (see Ports); injected as PORT
+    health: http://localhost:${self.port}/health  # real GET; 2xx/3xx healthy
     ready_log: 'listening on'   # regex; service stays `starting` until a line matches
     start_timeout: 60           # seconds; 0 disables; service is never killed for it
     autostart: true             # false = stays stopped until started (menu, palette, atlas_start_service, or named: `atlas dev lab`)
@@ -100,7 +100,7 @@ Each service has a stable hostname: `<service>.<project>.localhost`, the `primar
 
 ## References
 
-Never write another service's port or URL by hand: `${api.url}` (what to open), `${api.internal_url}` (`http://127.0.0.1:<port>`, server to server), `${api.port}`, `${api.host}` and `${self.port}` work in a service's `env:` and `command:` and an action's `command:`, filled in at start. Every service also gets `ATLAS_URL_<SERVICE>` for each peer. A typo fails `atlas config check` with a suggestion. A port written by hand where a reference fits is a `config.warn_literal_port` warning: `atlas config migrate --dry-run --json` shows the rewrites, `atlas config migrate` applies them (comments kept).
+Never write another service's port or URL by hand: `${api.url}` (what to open), `${api.internal_url}` (`http://127.0.0.1:<port>`, server to server), `${api.port}`, `${api.host}` and `${self.port}` work in a service's `env:`, `command:`, `health:` and `open_url:` and an action's `command:`, filled in at start. Every service also gets `ATLAS_URL_<SERVICE>` for each peer. A typo fails `atlas config check` with a suggestion. A port written by hand where a reference fits is a `config.warn_literal_port` warning: `atlas config migrate --dry-run --json` shows the rewrites, `atlas config migrate` applies them (comments kept).
 
 ## Ports
 
@@ -110,31 +110,21 @@ A backend Atlas does not run (a compose Mailpit, a Storybook started by hand) ge
 
 `autostart: on_request` keeps a service off at boot and starts it on the first request to its name through the proxy (the request waits): good for a heavy or rarely used service (docs site, admin, storybook). An agent can just open its URL; `atlas_start_service` is not needed. A service someone stopped stays stopped. `idle_stop: 900` stops it again after 15 minutes without a request (never while a running service depends on it).
 
-**Prefer `port: auto`** for a service you start: Atlas leases each checkout a stable port of its own (20000-29999, `~/.atlas/ports/leases.json`), so worktrees and other projects never collide and nothing is picked by hand. The service reads `PORT` (or the variable in `port_env:`); a server that ignores `PORT` (Vite, Astro, Angular, Expo, React Native, Wrangler) gets `--port` (and the loopback host) added when its command is a plain call; a compound command needs `--port ${self.port}` written in. `atlas_status` and `atlas config check` show the number. Use a fixed number only when something outside Atlas must know it (a compose file, an OAuth redirect); then follow the rule below.
+**Prefer `port: auto`** for a service you start: Atlas leases each checkout a stable port of its own (20000-29999, `~/.atlas/ports/leases.json`), so worktrees and other projects never collide and nothing is picked by hand. The service reads `PORT` (or the variable in `port_env:`); a server that ignores `PORT` (Vite, Astro, Angular, Expo, React Native, Wrangler) gets `--port` (and the loopback host) added when its command is a plain call; a compound command needs `--port ${self.port}` written in. `atlas_status` and `atlas config check` show the number. Use a fixed number only when something outside Atlas must know it (a compose file, an OAuth redirect); then follow **Fixed ports** below.
 
-Every dev runs several projects at once. Default ports (3000, 3001, 4000, 5000, 5173, 5432, 6379, 8000, 8080, 9000, 27017) collide across projects and with tools: never use them.
+**Fixed ports.** Only for a number something outside Atlas reads:
 
-**Rule: each project gets its own random block of 10 ports**, and every service of that project takes the next port in the block (api = base, web = base+1, db = base+2…). Example: `ac` uses 3070-3075 for apps, 54321/63790 for infra.
-
-1. Pick a base once per project, between 10000 and 30000 (below macOS's ephemeral range 49152+), multiple of 10:
-   `python3 -c 'import random; print(random.randrange(10000, 30000, 10))'`
-2. Check the block is free (lookup only; never kill what you find):
-   `lsof -nP -iTCP:<base>-<base+9> -sTCP:LISTEN` → no output = free. Also `grep -rn "port:" ../*/atlas.yaml` to avoid sibling projects.
-3. Use those ports everywhere they appear, consistently:
-   - `port:` in `atlas.yaml` (atlas injects it as `PORT`; the app must read `process.env.PORT` / `$PORT`, not hardcode).
-   - `health:` URL: write the same number literally (atlas does not expand `${PORT}` there).
-   - Docker infra: map host port → container port in compose (`"25432:5432"`), set the command-less service's `port:` to the **host** port, and update `DATABASE_URL` / `REDIS_URL` in `.env`.
-   - Anything that calls another service (`VITE_API_URL`, CORS origins, OAuth redirect URIs) in `.env`.
-4. Adding a service later: take the next free number in the same block; never reuse another project's.
-5. One machine still clashes? Override only there in `atlas.local.yaml` (`services: { web: { port: 25475 } }`), don't change the committed block.
-
-`atlas config check` rejects two enabled services on the same port, but it cannot see other projects: the block rule is what prevents those.
+1. Never a default (3000, 3001, 4000, 5000, 5173, 5432, 6379, 8000, 8080, 9000, 27017): they collide across projects and with tools. Pick one between 10000 and 19999 (`port: auto` uses 20000-29999) and check it is free: `lsof -nP -iTCP:<port> -sTCP:LISTEN` prints nothing. Lookup only; never kill what you find.
+2. Docker infra: map it in compose (`"15432:5432"`), and give the command-less service the **host** port.
+3. Everyone else reads it by reference: `DATABASE_URL: postgres://postgres:dev@localhost:${database.port}/app` in the `env:` of the service that needs it, not in `.env`.
+4. A second worktree needs the number too? A fixed port made with plain `git worktree add` collides. Run that service with `port: auto` instead (a database: `docker run` as a service, recipe in `docs/worktree-environments.md`).
+5. One machine still clashes? Override it there, in `atlas.local.yaml` (`services: { database: { port: 15475 } }`).
 
 ## Reserved keys
 
 An action `key` or service `open_key` must not be one of these (nor repeat another action key or `open_key`); `atlas config check` rejects it:
 
-`0-9 j k g G f v E M L P q r s S t m i ? : / n N W T V J z - D`
+`0-9 j k g G f v V E M L P q r s S t m i ? : / n N W T J z D [ ] { } -`
 
 Free and good for actions: lowercase letters not listed (`a b c d e h l o p u w x y`) and uppercase not listed (`A B C F H I K O Q R U X Y Z`). Keys are case-sensitive. Source of truth: `BUILTIN_KEYS` in `crates/atlas-config/src/validate/mod.rs`; after choosing, run `atlas config check`.
 
@@ -143,10 +133,10 @@ Free and good for actions: lowercase letters not listed (`a b c d e h l o p u w 
 Gitignored per-machine overrides merged over `atlas.yaml`. Per-machine values (ports, `enabled: false`, `pre_command: ""`, mobile team id) go here, not in the committed file.
 
 - `name`, `pre_command`, `pre_command_when`: replace (`""` disables `pre_command`).
-- `services.<name>`: only `command`, `port`, `health`, `critical`, `depends_on`, `enabled`, `restart`, `max_restarts`, `ready_log`, `oneshot`, `start_timeout`, `autostart`. Other fields (`dir`, `env`, `open_key`, `open_url`, `hide_logs`, `lock_file`, `critical_help`) are rejected as unknown. Services not in `atlas.yaml` are ignored.
+- `services.<name>`: any field of the service; each key replaces the project's, except `env:`, which merges per variable. Services not in `atlas.yaml` are ignored.
 - `profiles`: merged by name (same name replaces that list, new name is added); members are validated against the merged services.
 - `actions`: merged by `key` (replace or append). `tunnel`: field-wise, only if the base has one. `infra`: replaces the block. `mobile.ios` / `mobile.android`: each replaces.
-- `env_files`: not overridable.
+- Only in `atlas.yaml` (here they are unknown fields): `primary`, `proxy`, `routes`, `worktree`, `land`, `affected`, `agents`, `deploy`, `env_files`.
 
 ```yaml
 pre_command: ""
@@ -175,9 +165,9 @@ Unknown fields; `depends_on` targets exist (no self, no cycles); `log_ready` nee
 | Migration as a long-running service | `oneshot: true`, depend on it with `completed_successfully` |
 | `restart: always` on a one-shot task | `on_failure`; `always` relaunches after every success |
 | Action key `s`, `r`, `v`, `f`, `D` ... | Pick a key outside the reserved list (see Reserved keys) |
-| Two enabled services on the same port | Give each its own `port` in the project block; `atlas config check` flags it |
-| `port: 3000` / `5173` / `5432` / `6379` / `8080` | A port from the project's random block (see Ports); defaults collide with other projects |
-| App hardcodes its port while `atlas.yaml` says another | App reads `PORT`; keep `health:`, compose mapping and `.env` URLs on the same number |
+| Two enabled services on the same port | `port: auto` on both; `atlas config check` flags it |
+| `port: 3000` / `5173` / `5432` / `6379` / `8080` | `port: auto`; a fixed port breaks the second worktree, and the defaults collide with other projects |
+| App hardcodes its port while `atlas.yaml` says another | App reads `PORT`; write `${self.port}` in `health:` and `${api.url}` in the others' `env:` |
 | Killing whatever holds a port (`kill $(lsof -t -i:…)`) | Never; find the owner with `lsof -nP -iTCP:<port> -sTCP:LISTEN` and tell the user |
 | `tunnel:` with an ssh key that needs a passphrase | Atlas uses `BatchMode=yes`; load the key in ssh-agent and accept the host key first |
 

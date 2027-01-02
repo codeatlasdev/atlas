@@ -1,11 +1,17 @@
 {
+	"footer_app": "Heading of a group of footer links to the docs of each part of the app.",
+	"footer_ask": "Heading of the site footer, said by Lia, a crewmate, above the links to the next pages.",
 	"footer_code_signing": "Footer legal link to the code signing policy page.",
-	"footer_config_reference": "Footer link to the atlas.yaml configuration reference docs page, in the Docs column; atlas.yaml is a file name and stays as is.",
-	"footer_desktop": "Footer link to the Atlas Desktop docs page, in the Docs column; Desktop is the app's product name.",
-	"footer_elsewhere": "Heading of the footer column with outside links (GitHub, CodeAtlas, llms.txt); also the accessible name of that nav.",
+	"footer_computer": "Footer link to the docs of the desktop app.",
+	"footer_download_hint": "Under the Download link of the site footer; platforms is a list like macOS, Windows, and Linux.",
+	"footer_faq": "Footer link to the FAQ docs page.",
 	"footer_license": "Footer legal line stating the open source licenses; the dot is a separator.",
+	"footer_phone": "Footer link to the docs of the phone app.",
 	"footer_privacy": "Footer legal link to the privacy policy page.",
-	"footer_product": "Heading of the footer column with product links (download, getting started, changelog, releases); also the accessible name of that nav.",
-	"footer_releases": "Footer link to the GitHub releases page, in the Product column.",
-	"footer_troubleshooting": "Footer link to the troubleshooting docs page, in the Docs column."
+	"footer_privacy_link": "Short footer link to the privacy policy page.",
+	"footer_server": "Footer link to the docs of Atlas Crew, which works on a server with your computer closed.",
+	"footer_signing_link": "Short footer link to the code signing policy page.",
+	"footer_terminal": "Footer link to the docs of the terminal dashboard.",
+	"footer_troubleshooting": "Footer link to the troubleshooting docs page, in the Docs column.",
+	"footer_version": "Accessible name and tooltip of the version number in the footer, which links to what changed."
 }

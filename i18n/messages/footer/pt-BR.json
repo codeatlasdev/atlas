@@ -1,11 +1,17 @@
 {
+	"footer_app": "O app",
+	"footer_ask": "Pra onde agora?",
 	"footer_code_signing": "Política de assinatura de código",
-	"footer_config_reference": "Referência do atlas.yaml",
-	"footer_desktop": "Desktop",
-	"footer_elsewhere": "Em outros lugares",
+	"footer_computer": "No computador",
+	"footer_download_hint": "Grátis, para {platforms}",
+	"footer_faq": "Perguntas frequentes",
 	"footer_license": "Código aberto · MIT ou Apache-2.0",
+	"footer_phone": "No celular",
 	"footer_privacy": "Política de privacidade",
-	"footer_product": "Produto",
-	"footer_releases": "Releases",
-	"footer_troubleshooting": "Solução de problemas"
+	"footer_privacy_link": "Privacidade",
+	"footer_server": "Num servidor",
+	"footer_signing_link": "Assinatura de código",
+	"footer_terminal": "No terminal",
+	"footer_troubleshooting": "Solução de problemas",
+	"footer_version": "Versão mais nova: {version}"
 }

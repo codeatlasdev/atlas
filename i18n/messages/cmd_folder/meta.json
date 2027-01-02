@@ -10,7 +10,10 @@
 	"cmd_folder_name_taken": "atlas folder create/rename",
 	"cmd_folder_no_project": "atlas folder: the --project given",
 	"cmd_folder_none": "atlas folder list",
+	"cmd_folder_pinned": "atlas folder: pins",
+	"cmd_folder_pins": "atlas folder: pins",
 	"cmd_folder_renamed": "atlas folder rename",
 	"cmd_folder_unknown": "atlas folder: name or id not found",
+	"cmd_folder_unpinned": "atlas folder: pins",
 	"cmd_folder_unreadable": "atlas folder: corrupt file"
 }

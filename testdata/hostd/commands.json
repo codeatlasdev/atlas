@@ -413,6 +413,12 @@
         "conversation"
       ]
     },
+    "chat_suspend": {
+      "optional": [],
+      "required": [
+        "conversation"
+      ]
+    },
     "chat_switch": {
       "optional": [
         "dry_run",
@@ -1980,6 +1986,14 @@
       ],
       "required": []
     },
+    "project_folder_pin": {
+      "optional": [],
+      "required": [
+        "item",
+        "pinned",
+        "project"
+      ]
+    },
     "project_folder_put": {
       "optional": [
         "folder"
@@ -2196,6 +2210,10 @@
       "optional": [
         "caps"
       ],
+      "required": []
+    },
+    "running_list": {
+      "optional": [],
       "required": []
     },
     "shutdown": {

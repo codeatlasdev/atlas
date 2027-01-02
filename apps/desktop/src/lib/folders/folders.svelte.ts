@@ -43,6 +43,12 @@ export function parseFolders(reply: unknown): Folder[] {
 	return dedupeBy(folders, (f) => f.id);
 }
 
+/** The `pins` of a `project_folder_list` reply: what is shown first, also while closed. */
+export const parsePins = (reply: unknown): string[] => {
+	const pins = (reply as { pins?: unknown } | null)?.pins;
+	return Array.isArray(pins) ? pins.filter((p) => typeof p === "string") : [];
+};
+
 /** What a refusal of hostd says to the person. */
 function words(error: unknown): string {
 	switch ((error as { code?: string } | null)?.code) {
@@ -78,6 +84,38 @@ class Folders {
 	supported = $state(false);
 	#listening = false;
 
+	#pins = $state<Record<string, string[]>>({});
+
+	pins(root: string): string[] {
+		return this.#pins[root] ?? [];
+	}
+
+	isPinned(root: string, item: string): boolean {
+		return this.pins(root).includes(item);
+	}
+
+	/** Pin or unpin; `name` is said with the Undo of an unpin. */
+	async pin(root: string, item: string, pinned: boolean, name?: string): Promise<void> {
+		await this.#do(root, "project_folder_pin", { project: root, item, pinned });
+		if (!pinned && name) this.#undo(m.sidebar_unpinned({ name }), () => this.pin(root, item, true));
+	}
+
+	#undo(words: string, back: () => unknown): void {
+		toast.info(words, { action: { label: m.common_action_undo(), onClick: () => void back() } });
+	}
+
+	/** Out of its folder and its pin, with one Undo: the row leaves the sidebar only this way. */
+	async forget(root: string, item: string, name: string): Promise<void> {
+		const folder = this.holding(root, item)?.id;
+		const pinned = this.isPinned(root, item);
+		if (folder) await this.#do(root, "project_folder_put", { item, folder: null });
+		if (pinned) await this.#do(root, "project_folder_pin", { project: root, item, pinned: false });
+		this.#undo(m.sidebar_forgotten({ name }), async () => {
+			if (folder) await this.#do(root, "project_folder_put", { item, folder });
+			if (pinned) await this.#do(root, "project_folder_pin", { project: root, item, pinned: true });
+		});
+	}
+
 	of(root: string): Folder[] {
 		return this.#by[root] ?? (this.#seen ??= seen())[root] ?? [];
 	}
@@ -99,7 +137,10 @@ class Folders {
 			if ((e as { code?: string } | null)?.code === "folder.unreadable") toast.error(words(e));
 			return null;
 		});
-		if (reply) this.remember(root, parseFolders(reply));
+		if (reply) {
+			this.#pins[root] = parsePins(reply);
+			this.remember(root, parseFolders(reply));
+		}
 	}
 
 	remember(root: string, list: Folder[]): void {
@@ -166,8 +207,12 @@ class Folders {
 		return this.#do(root, "project_folder_update", { id: folder.id, collapsed: !folder.collapsed });
 	}
 
-	put(root: string, item: string, folder: string | null) {
-		return this.#do(root, "project_folder_put", { item, folder });
+	/** Into a folder, or (`null`) back to the list; leaving a folder can be undone, said with `name`. */
+	async put(root: string, item: string, folder: string | null, name?: string): Promise<void> {
+		const from = this.holding(root, item)?.id;
+		await this.#do(root, "project_folder_put", { item, folder });
+		if (folder === null && from && name)
+			this.#undo(m.sidebar_moved_out({ name }), () => this.put(root, item, from));
 	}
 
 	/** Delete, with Undo: what was in it goes back to the list. */

@@ -16,6 +16,11 @@
 	background: color-mix(in oklab, var(--side-accent, var(--ca-brand-main)) 16%, transparent);
 	box-shadow: inset 2px 0 0 var(--side-accent, var(--ca-brand-main));
 }
+/* Closed over the one on screen: the same accent, fainter, on the row that stands for it. */
+.side-row.side-row[data-holds] {
+	background: color-mix(in oklab, var(--side-accent, var(--ca-brand-main)) 9%, transparent);
+	box-shadow: inset 2px 0 0 color-mix(in oklab, var(--side-accent, var(--ca-brand-main)) 70%, transparent);
+}
 .side-row:focus-visible,
 .side-row:has(> button:focus-visible) {
 	box-shadow: 0 0 0 2px var(--atlas-focus-ring, var(--ca-brand-main));

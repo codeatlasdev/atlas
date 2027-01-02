@@ -457,6 +457,7 @@ atlas folder create "Release" [--color blue] [--icon rocket]
 atlas folder rename Release "Next release"
 atlas folder move chat:<conversation> --to Release     # without --to: back to the list
 atlas folder delete Release                            # what was in it goes back to the list
+atlas folder pin chat:<conversation>                   # shown first, also while closed (unpin takes it back)
 ```
 
 ## `atlas machine`
@@ -464,6 +465,7 @@ atlas folder delete Release                            # what was in it goes bac
 ```text
 atlas machine status [--json]
 atlas machine why [--json]
+atlas machine sessions [--json] [--suspend-idle]
 atlas machine incidents [--json]
 atlas machine ls [--json]
 atlas machine add <user@host | code> [--json]
@@ -475,6 +477,7 @@ atlas machine remove <computer> [--json]
 Why is the computer slow? All work without `atlas dev`.
 
 - `status`: cores, load, free memory, disk and the heavy-job queue, under one sentence saying what is short: memory (the OS reports pressure, or under 10% is free) or processor (load above the number of cores). The heavy queue starts waiting earlier than that.
+- `sessions`: what the terminal host keeps running (`running_list`), heaviest first: each terminal and chat engine with its project, state, memory and CPU of all it started, and age. `--suspend-idle` ends the engines of chats at rest (`chat_suspend`); each resumes its session with the next message. End one with `atlas term kill <id>` or `atlas chat stop <conversation>`. It starts no host.
 - `why`: CPU and memory grouped by **owner**: agent session, project and what it runs (agent, tests, build, dev server, browser). An owner is what Atlas recorded for the processes it started (terminals, services, agent instances), also after they detach from their parent. Atlas itself (the app, its background processes and its web views) is listed as `Atlas`. Everything else is listed as `outside Atlas`, by app (web views and other helpers count for the app they work for), so the groups add up to the whole machine; the lighter apps are summed as `other`. A coding agent started outside Atlas is one row per process tree (with its pid and what it opened), named by the project of its working directory. An owner or project read from a command line, not from a record, is marked `suspected`.
 
 - `why` also lists **tests and builds running without a slot** of the heavy queue (`outside_queue[]` in `--json`): cargo, `bun test`, vitest, jest, pytest, playwright, tsc, svelte-check, vite and astro builds, go, flutter, gradle and xcodebuild, the topmost process of each with what it started. Each row has the project, how long it runs, its CPU and memory, the command through the queue and the action line for that project's `atlas.yaml`. What a job holding a slot started is not outside, nor is what a language server runs.

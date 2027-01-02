@@ -241,6 +241,8 @@ Sidebar: glyph = agent state (spinner working, `?` waiting for you, ✓ done, �
 
 A person can keep the chats and crewmates of a project in named **folders** in the sidebar. Make one from the project's **+** (**New folder…**) or from a chat's or crewmate's menu (**Move to folder**), or drag a row onto it. A folder's menu renames it, gives it a color or a drawing, moves it up or down and deletes it; what was in it goes back to the list, and **Undo** brings the folder back. A thing is in one folder at most, and a folder changes nothing of what is in it.
 
+A chat in a folder stays there when its tab closes: its row says **closed** (or that it is still working, waiting for you, or that its engine is on), and one press opens the same session again. **Pin** (row menu, command palette, ⌥⌘P) shows a chat first, open or closed, also after a restart. A row leaves only when you take it out (**Remove from the list**, or **Move to folder** → out), with **Undo**. A closed folder, section or project strip marks that the chat on screen is inside, and shows when something in it waits for you, failed or works.
+
 hostd keeps them (`<hostd dir>/folders.json`), so `atlas folder` ([CLI](cli.md#atlas-folder)) sees the same ones. A crew server's groups are shown as the same folders, with the server's name: their rules stay on the server.
 
 ### Channels
@@ -407,6 +409,10 @@ Settings has thirteen sections in three groups (twelve off macOS, where **Captur
 **Fields.** Every text field, search box and text area has the same edge on four sides, one focus and one error style. At rest it is a soft fill with a hairline; the focus and error edges keep a contrast of at least 3:1 in every theme, imported ones included, and so does every edge when the system asks for more contrast. Buttons share the fields' corner and height.
 
 ## Closing without losing work
+
+**A chat is a conversation; a terminal is a program.** Closing a chat's tab closes only the view: its turn goes on, its row stays in sight while it works, and the engine stops by itself after ten quiet minutes (**End session** stops it now). Closing a terminal's tab ends its program after the 30 seconds of **Undo**, unless you choose **Close, keep running** (the row's menu, or the question below): the row stays and opens the same terminal again.
+
+The **Machine** drawer lists under **Kept running** every terminal and chat engine of the terminal host, with its project, state, memory, CPU and age, to open, suspend (a resting chat: nothing is lost) or end. `atlas machine sessions` is the same list.
 
 Closing or restarting a terminal, closing a group of tabs, removing a worktree or a project, moving an agent to its chat and stopping a terminal from Memory pressure first say what would end: a program in front, an agent that is working or waiting, its helpers and the commands it left running, also when its reply is over. When Atlas cannot tell, it asks. Keeping everything is the first answer.
 

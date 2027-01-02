@@ -45,6 +45,7 @@ pub mod protocol;
 #[cfg(test)]
 mod protocol_golden;
 mod pty;
+mod running;
 pub mod server;
 pub mod service;
 #[cfg(test)]

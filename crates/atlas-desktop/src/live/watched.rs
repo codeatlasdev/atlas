@@ -21,6 +21,12 @@ enum Step {
 #[cfg(test)]
 type Hook = Box<dyn Fn(Step) + Send + Sync>;
 
+/// Whether one of the watched folders themselves is no longer there: its project is to be listed as missing at once,
+/// not at the next focus of the window.
+pub(super) fn lost_a_root(paths: &[PathBuf], id_of: &dyn Fn(&Path) -> Option<String>) -> bool {
+    paths.iter().any(|p| id_of(p).is_some() && !p.is_dir())
+}
+
 /// The watcher and what runs for each project, changed together under one lock.
 struct Projects<T> {
     watcher: Option<notify::RecommendedWatcher>,
@@ -187,6 +193,28 @@ mod tests {
             routed,
             stop,
         }
+    }
+
+    #[test]
+    fn a_project_folder_moved_away_is_noticed() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = atlas_core::paths::canonical(dir.path()).unwrap();
+        let project = home.join("shop");
+        std::fs::create_dir_all(&project).unwrap();
+        let (noticed, lost) = mpsc::channel();
+        let watched = WatchedRoots::new(None, move |paths, id_of| {
+            if lost_a_root(paths, id_of) {
+                let _ = noticed.send(());
+            }
+        });
+        watched.ensure("shop", &project, || ());
+        // The watcher is up once a change inside is delivered; only then is the move sure to be seen.
+        std::thread::sleep(Duration::from_millis(300));
+        std::fs::rename(&project, home.join("elsewhere")).unwrap();
+        assert!(
+            lost.recv_timeout(HANG).is_ok(),
+            "the project's folder left and nothing said so"
+        );
     }
 
     /// Returns once the watcher delivers again, so what follows happens with its callback busy.

@@ -10,7 +10,6 @@
 		MessageSquarePlus,
 		PanelLeftClose,
 		Pin,
-		RefreshCw,
 	} from "@lucide/svelte";
 	import { onMount } from "svelte";
 	import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -106,13 +105,6 @@
 	/** Any project survives the filter (drives the "no match" hint). */
 	let visible = $derived(repos.some(repoShown));
 
-	let refreshing = $state(false);
-	async function refresh() {
-		refreshing = true;
-		await refreshProjects();
-		refreshing = false;
-	}
-
 	// Neighbour availability bounds the native swipe: re-push the zones when the spaces change.
 	$effect(() => {
 		void [shell.activeId, shell.spaceIds];
@@ -181,7 +173,7 @@
 					id: "atlas::RefreshProjects",
 					on: IDE,
 					label: () => m.sidebar_refresh_projects(),
-					run: () => void refresh(),
+					run: () => void refreshProjects(),
 				},
 				{
 					id: "atlas::RemoveMissingProjects",
@@ -215,21 +207,6 @@
 						onclick={toggleSidebar}
 					>
 						{#if docks.sidebar}<PanelLeftClose size={14} />{:else}<Pin size={14} />{/if}
-					</IconButton>
-				{/snippet}
-			</Tip>
-			<Tip label={m.sidebar_refresh_projects()} command="atlas::RefreshProjects" side="bottom">
-				{#snippet child(props)}
-					<IconButton
-						{...props}
-						class="refresh-btn"
-						variant="ghost"
-						size="sm"
-						aria-label={m.sidebar_refresh_projects()}
-						disabled={refreshing}
-						onclick={refresh}
-					>
-						{#if refreshing}<Spinner size={14} />{:else}<RefreshCw size={14} />{/if}
 					</IconButton>
 				{/snippet}
 			</Tip>
@@ -421,15 +398,12 @@
 		box-shadow: inset 0 0 0 2px var(--ca-brand-main);
 	}
 	/* Hidden until the sidebar is hovered, like Arc's chrome. */
-	.sidebar :global(.hide-btn),
-	.sidebar :global(.refresh-btn) {
+	.sidebar :global(.hide-btn) {
 		opacity: 0;
 		transition: opacity var(--dur) var(--ease);
 	}
 	.sidebar:hover :global(.hide-btn),
-	.sidebar:hover :global(.refresh-btn),
-	.sidebar :global(.hide-btn:focus-visible),
-	.sidebar :global(.refresh-btn:focus-visible) {
+	.sidebar :global(.hide-btn:focus-visible) {
 		opacity: 1;
 	}
 	.list {

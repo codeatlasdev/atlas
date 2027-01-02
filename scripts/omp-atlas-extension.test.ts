@@ -10,7 +10,8 @@ const saved = { ...process.env };
 
 type Handler = (event: Record<string, unknown>, ctx: Record<string, unknown>) => unknown;
 const handlers = new Map<string, Handler[]>();
-const tools = new Map<string, { execute(id: string, p: Record<string, unknown>): Promise<{ content: { text: string }[]; isError?: boolean }> }>();
+type Execute = (id: string, p: Record<string, unknown>, signal: AbortSignal | undefined) => Promise<unknown>;
+const tools = new Map<string, { execute: Execute }>();
 const schema: Record<string, () => unknown> = {};
 for (const kind of ["string", "number", "boolean", "array", "object", "optional", "describe"]) schema[kind] = () => schema;
 
@@ -60,7 +61,7 @@ test.skipIf(process.platform === "win32")("a session in an Atlas chat gets the t
 	const start = () => Promise.all(handlers.get("before_agent_start")!.map((h) => h({}, ctx)));
 	expect(JSON.stringify(await start())).toContain("shop/claude");
 	expect(JSON.stringify(await start())).not.toContain("shop/claude");
-	await tools.get("atlas_agent_send")!.execute("1", { to: "shop/omp", text: "--hi" });
+	await tools.get("atlas_agent_send")!.execute("1", { to: "shop/omp", text: "--hi" }, undefined);
 	expect(readFileSync(calls, "utf8")).toContain("agent --json send -- shop/omp --hi");
 });
 

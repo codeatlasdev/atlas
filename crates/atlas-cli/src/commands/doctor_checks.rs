@@ -338,7 +338,12 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
             fix: Some("atlas skills status".into()),
         },
     });
-    v.push(match f.stale_agents.as_slice() {
+    v.push(agents_check(tag, &f.stale_agents));
+    v
+}
+
+fn agents_check(tag: &str, stale: &[&str]) -> Check {
+    match stale {
         [] => Check {
             name: "agents",
             status: Status::Ok,
@@ -357,8 +362,7 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
                     .join(" && "),
             ),
         },
-    });
-    v
+    }
 }
 
 fn keeper_check(tag: &str, problem: &str) -> Check {

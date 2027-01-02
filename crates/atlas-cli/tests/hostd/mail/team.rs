@@ -41,6 +41,11 @@ async fn a_terminal_agent_in_a_channel_answers_into_its_thread() {
         (&json!(B), &json!("@work-claude yes")),
         "{v}"
     );
+    // The line typed into `a` for the post: typed over it, the command below would not be a command.
+    until("nudge of the one that asked", async || {
+        rig.typed("a").contains(NUDGE).then_some(())
+    })
+    .await;
     let (_, inbox) = rig.agent_cli(&a, "inbox").await;
     assert!(
         inbox["say"][0]

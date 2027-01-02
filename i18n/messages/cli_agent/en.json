@@ -10,6 +10,7 @@
 	"cli_agent_crew_arg_server": "Only this crew server, as the list of this command names it",
 	"cli_agent_crew_arg_state": "Left out: say how it stands",
 	"cli_agent_inbox_about": "The messages for you, or all of them for a person",
+	"cli_agent_intro_about": "What an agent in Atlas is told when its session starts (for the engine plugins)",
 	"cli_agent_ls_about": "The agents running on this computer",
 	"cli_agent_quiet_about": "Stop all messages between agents, or let them run again",
 	"cli_agent_quiet_arg_state": "Left out: say how it stands",

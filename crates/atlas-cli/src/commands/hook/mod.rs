@@ -168,10 +168,10 @@ impl AtlasCommand for HookArgs {
         }
         if self.event == Event::PeerMessage {
             // Only an agent of Atlas can write through it: anywhere else its own tool is all there is.
-            if !super::agent::inside_atlas() {
+            if !super::agent_intro::inside_atlas() {
                 return Ok(());
             }
-            let agents = super::agent::listed().await;
+            let agents = super::agent_intro::listed().await;
             if let Some(reason) = native_message_refusal(&raw, &agents) {
                 println!("{}", wire(self.harness, Event::Guard, &reason));
             }
@@ -191,7 +191,7 @@ impl AtlasCommand for HookArgs {
         }
         let mut out = respond(self.harness, self.event, &raw);
         if self.event == Event::SessionStart
-            && let Some(intro) = super::agent::intro().await
+            && let Some(intro) = super::agent_intro::intro().await
         {
             out = Some(with_mail(self.event, out, &intro));
         }

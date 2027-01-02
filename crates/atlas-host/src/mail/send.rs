@@ -204,6 +204,15 @@ pub(super) fn held_ms(store: &Store, m: &Message, now: u64) -> u64 {
     }
 }
 
+/// Set until when the new message `m` waits ([`held_ms`]); how long that is.
+pub(super) fn hold_back(store: &Store, m: &mut Message, now: u64) -> u64 {
+    let held = held_ms(store, m, now);
+    if held > 0 {
+        m.not_before = now.saturating_add(held);
+    }
+    held
+}
+
 /// The answer to a `client_id` that was already sent: the same message, nothing new.
 fn sent_before(
     hub: &Hub,
@@ -293,6 +302,34 @@ fn addressee(
     }
 }
 
+/// The record of what `put` sends, waiting.
+fn new_message(put: &Put, from: Party, to: Party, now: u64) -> Result<Message, Failure> {
+    Ok(Message {
+        channel: None,
+        id: atlas_core::sys::random_hex(4).map_err(|e| Failure::from(e.to_string()))?,
+        client_id: put.client_id.clone(),
+        not_before: 0,
+        from,
+        to,
+        kind: if put.ask { Kind::Ask } else { Kind::Say },
+        text: put.text.clone(),
+        reply_to: put.reply_to.clone(),
+        sent_at: now,
+        expires_at: now.saturating_add(
+            put.expires_secs
+                .map_or(WAITS_MS, |s| s.saturating_mul(1000)),
+        ),
+        state: State::Waiting,
+        reason: None,
+        nudged: false,
+        delivered_at: None,
+        read_at: None,
+        tries: 0,
+        task: None,
+        read_only: false,
+    })
+}
+
 /// `pid:<n>` is the agent that process belongs to: how an engine's own messaging names another session (omp's
 /// `agent://<pid>`). Any other name is left as it is.
 fn by_process(hub: &Hub, who: &str) -> Option<String> {
@@ -342,30 +379,7 @@ pub(super) fn put(hub: &Hub, sender: Sender, mut put: Put) -> Result<Value, Fail
             ));
         }
         let by_agent = !matches!(sender, Sender::Person);
-        let mut m = Message {
-            channel: None,
-            id: atlas_core::sys::random_hex(4).map_err(|e| Failure::from(e.to_string()))?,
-            client_id: put.client_id.clone(),
-            not_before: 0,
-            from: from.clone(),
-            to,
-            kind: if put.ask { Kind::Ask } else { Kind::Say },
-            text: put.text.clone(),
-            reply_to: put.reply_to.clone(),
-            sent_at: now,
-            expires_at: now.saturating_add(
-                put.expires_secs
-                    .map_or(WAITS_MS, |s| s.saturating_mul(1000)),
-            ),
-            state: State::Waiting,
-            reason: None,
-            nudged: false,
-            delivered_at: None,
-            read_at: None,
-            tries: 0,
-            task: None,
-            read_only: false,
-        };
+        let mut m = new_message(&put, from.clone(), to, now)?;
         // A question, or an answer, to a crewmate that may do more: its task only looks.
         m.read_only = put.read_only
             || matches!(&sender, Sender::Agent(me) if row.as_ref().is_some_and(|r| {
@@ -379,13 +393,10 @@ pub(super) fn put(hub: &Hub, sender: Sender, mut put: Put) -> Result<Value, Fail
         }
         // The one answer to an open question is what the asker waits for: never held.
         let held = if by_agent && !answer {
-            held_ms(store, &m, now)
+            hold_back(store, &mut m, now)
         } else {
             0
         };
-        if held > 0 {
-            m.not_before = now.saturating_add(held);
-        }
         store
             .put(m.clone())
             .map_err(|e| Failure::from(format!("cannot keep the message: {e}")))?;

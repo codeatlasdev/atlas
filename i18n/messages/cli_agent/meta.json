@@ -10,6 +10,7 @@
 	"cli_agent_crew_arg_server": "Help line of the `server` argument of `atlas agent crew`.",
 	"cli_agent_crew_arg_state": "Help line of the `state` argument of `atlas agent crew`.",
 	"cli_agent_inbox_about": "Short description of `atlas agent inbox` in `--help`.",
+	"cli_agent_intro_about": "Short description of `atlas agent intro` in `--help`.",
 	"cli_agent_ls_about": "Short description of `atlas agent ls` in `--help`.",
 	"cli_agent_quiet_about": "Short description of `atlas agent quiet` in `--help`.",
 	"cli_agent_quiet_arg_state": "Help line of the `state` argument of `atlas agent quiet`.",

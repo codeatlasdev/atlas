@@ -5,7 +5,7 @@ use atlas_core::heavy::now_ms;
 use atlas_core::progress::Failure;
 
 use super::directory::{self, Row};
-use super::send::{held_ms, may_write, quiet_now, receiver};
+use super::send::{hold_back, may_write, quiet_now, receiver};
 use super::store::{Kind, Message, Party, State, Store};
 use super::{Agent, WAITS_MS, crewmates, end, read, refusal};
 use crate::server::Hub;
@@ -168,10 +168,7 @@ pub(crate) fn channel_send(
             read_only,
         };
         if from.is_some() {
-            let held = held_ms(store, &m, now);
-            if held > 0 {
-                m.not_before = now.saturating_add(held);
-            }
+            hold_back(store, &mut m, now);
         }
         let id = m.id.clone();
         store

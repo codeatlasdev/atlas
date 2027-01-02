@@ -442,7 +442,7 @@ pub(super) fn take(hub: &Arc<Hub>, conn: u64, mut work: Work) -> Result<Value, F
         let mut waiting: Vec<&Message> = store
             .messages
             .values()
-            .filter(|m| m.state == State::Waiting && m.expires_at > now)
+            .filter(|m| m.state == State::Waiting && m.expires_at > now && m.not_before <= now)
             .filter(|m| !store.quiet || m.from.is_person())
             .filter(|m| m.to.key.as_deref().is_some_and(|k| k.starts_with(&prefix)))
             .collect();

@@ -6,12 +6,18 @@
 	import { tabName } from "#lib/stores/tabName.ts";
 	import { agents } from "#lib/stores/agents.svelte.ts";
 	import { endDetached, reattach } from "#lib/stores/closedTabs.svelte.ts";
-	import { ws } from "#lib/stores/workspace.svelte.ts";
+	import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
+	import { askEndTerminal } from "./end.ts";
 	import KeptRow from "./KeptRow.svelte";
 
 	let { repoId }: { repoId: string } = $props();
 
 	const kept = $derived(ws.doc.detached.filter((t) => ws.worktree(t.worktreeId)?.repoId === repoId));
+
+	/** One that is over has nothing to lose: its row just leaves. */
+	async function end(tab: Tab, name: string, over: boolean) {
+		if (over || (await askEndTerminal(tab, name))) endDetached(tab.id);
+	}
 
 	function open(id: string) {
 		const tab = reattach(id);
@@ -31,7 +37,7 @@
 	>
 		{#snippet menu()}
 			<DropdownMenuItem onclick={() => open(t.id)}>{m.common_action_open()}</DropdownMenuItem>
-			<DropdownMenuItem onclick={() => endDetached(t.id)}>
+			<DropdownMenuItem onclick={() => void end(t, name, !!over)}>
 				{over ? m.sidebar_forget() : m.sidebar_end()}
 			</DropdownMenuItem>
 		{/snippet}

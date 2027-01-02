@@ -79,7 +79,7 @@
 						{m.sidebar_worktree_row_pr({ number: w.linkedPr })}
 					</span>
 				{/if}
-				{#if a.state}<AgentGlyph state={a.state} />{/if}
+				{#if a.state && a.state !== "idle"}<AgentGlyph state={a.state} />{/if}
 			</button>
 		{/snippet}
 	</Tooltip>

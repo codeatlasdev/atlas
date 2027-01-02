@@ -3,6 +3,7 @@
   it, with Stop only on what Atlas started.
 -->
 <script lang="ts">
+	import type { Snippet } from "svelte";
 	import { Button, toast } from "@codeatlasdev/ui";
 	import { CircleCheck, CircleHelp, Cpu, TriangleAlert } from "@lucide/svelte";
 	import { api, errText } from "#lib/api.ts";
@@ -17,6 +18,9 @@
 	import OwnerIcon from "./OwnerIcon.svelte";
 	import { culprit, KIND_COLOR, kindLabel, memoryParts, ownerIcon, ownerName } from "./owners.ts";
 	import type { OwnerUse } from "./pressure.ts";
+
+	/** What goes between the memory bar and who holds it. */
+	let { kept }: { kept?: Snippet } = $props();
 
 	const SHOWN = 5;
 
@@ -149,6 +153,8 @@
 		</div>
 
 		<MemoryBar {memory} short={verdict === "memory"} />
+
+		{@render kept?.()}
 
 		<div>
 			<h3>{m.panel_pressure_title()}</h3>

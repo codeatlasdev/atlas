@@ -5,6 +5,9 @@ import { machine } from "#lib/panel/machine.svelte.ts";
 import { scene } from "../scene.ts";
 import { backend, loadProjects } from "./common.ts";
 
+// The room the list of what runs had last time.
+localStorage.setItem("atlas.place.peopleRoom.running", "204");
+
 export default scene({
 	component: () => import("#lib/panel/MachineDrawerBody.svelte"),
 	backend: {
@@ -46,6 +49,7 @@ export default scene({
 						],
 					}
 				: {},
+		host_pty_list: [],
 		cache_clear: { entries: 1, blobs: 1, bytes: 1024 },
 	},
 	setup: loadProjects,

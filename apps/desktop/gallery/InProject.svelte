@@ -7,6 +7,7 @@
 	import { store } from "#lib/stores/projects.svelte.ts";
 	import { updates } from "#lib/stores/updates.svelte.ts";
 	import { pr } from "#lib/stores/pr.svelte.ts";
+	import { onboarding } from "#lib/onboarding/state.svelte.ts";
 	import LazyOpen from "#lib/components/LazyOpen.svelte";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 
@@ -22,6 +23,9 @@
 			crewNav.panel?.kind,
 			crewOnboarding.open && crewOnboarding.mode,
 			updates.open && updates.section,
+			onboarding.tourOpen,
+			onboarding.shortcutsOpen,
+			onboarding.helpOpen,
 		].join(" / "),
 	);
 </script>

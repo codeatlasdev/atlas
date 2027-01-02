@@ -40,7 +40,7 @@
 	"crew_server_page_home_registered_one": "1 registered",
 	"crew_server_page_home_unread": "Could not check",
 	"crew_server_page_home_unreported": "Not reported by this server. Update it to see this.",
-	"crew_server_page_home_waits": "Atlas is up to date. It is listed below.",
+	"crew_server_page_home_waits": "Atlas is up to date. What waits for you is listed below.",
 	"crew_server_page_home_waits_title": "{count} waiting for you on {server}",
 	"crew_server_page_home_working_last": "Working when last read",
 	"crew_server_page_label": "Settings of {name}",

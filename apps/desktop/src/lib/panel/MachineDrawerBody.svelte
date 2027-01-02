@@ -67,37 +67,37 @@
 		</div>
 	{:else}
 		<div class="body">
-			<PressureSection />
-			<RunningSection />
+			<PressureSection>
+				{#snippet kept()}<RunningSection />{/snippet}
+			</PressureSection>
 
 			{#if r}
-				<dl class="small">
-					{#if why}
-						{@const over = why.short === "load" || why.busy}
+				{#if why && why.load != null}
+					{@const over = why.short === "load" || why.busy}
+					<dl class="small">
 						<div title={over ? m.panel_machine_past_heavy_gate() : undefined}>
 							<dt>{m.panel_machine_processor()}</dt>
 							<dd class:over>
-								{why.load == null
-									? m.panel_machine_no_reading()
-									: m.panel_machine_load_cores({
-											load: formatNumber(why.load, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
-											cores: why.cores,
-										})}
+								{m.panel_machine_load_cores({
+									load: formatNumber(why.load, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
+									cores: why.cores,
+								})}
 							</dd>
 						</div>
-					{/if}
-					<div>
-						<dt>{m.panel_machine_queue()}</dt>
-						<dd>
-							{jobs.length
-								? m.panel_machine_queue_state({
-										running: r.heavy.running.length,
-										waiting: r.heavy.queued.length,
-									})
-								: m.panel_machine_queue_empty()}
-						</dd>
-					</div>
-				</dl>
+					</dl>
+				{/if}
+				<div class="queue">
+					<h3>{m.panel_machine_queue()}</h3>
+					<p class="line">
+						{jobs.length
+							? m.panel_machine_queue_state({
+									running: r.heavy.running.length,
+									waiting: r.heavy.queued.length,
+								})
+							: m.panel_machine_queue_empty()}
+					</p>
+					{#if jobs.length}<p class="line">{m.panel_machine_queue_what()}</p>{/if}
+				</div>
 				{#each jobs as j (j.id)}
 					{@const d = describe(j)}
 					<DrawerRow
@@ -219,6 +219,9 @@
 	}
 	.over {
 		color: var(--ca-semantic-warning);
+	}
+	.queue {
+		margin-top: 12px;
 	}
 	section {
 		margin-bottom: 14px;

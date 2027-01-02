@@ -39,6 +39,7 @@
 
 	export interface ThreadActions {
 		openChild?: ((child: ChildItem) => void) | undefined;
+		stopChild?: ((child: ChildItem) => void) | undefined;
 		pick?: ((turn: string, key: string) => void) | undefined;
 		/** Several options of one question. */
 		pickMany?: ((turn: string, keys: string[]) => void) | undefined;
@@ -203,7 +204,7 @@
 			onedit={actions.edit && (() => actions.edit!(turn))}
 		/>
 	{:else if b.kind === "child"}
-		<ChildRow item={b.item} now={b.now} said={b.said} onopen={actions.openChild} />
+		<ChildRow item={b.item} now={b.now} said={b.said} onopen={actions.openChild} onstop={actions.stopChild} />
 	{:else if b.kind === "before"}
 		{@render snippets.turnBefore?.(turn)}
 	{:else if b.kind === "mark"}

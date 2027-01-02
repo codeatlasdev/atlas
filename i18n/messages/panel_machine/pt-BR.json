@@ -1,7 +1,7 @@
 {
 	"panel_machine_agent_blocked": "bloqueado",
 	"panel_machine_agent_done": "concluído",
-	"panel_machine_agent_idle": "livre",
+	"panel_machine_agent_idle": "parada",
 	"panel_machine_agent_waiting": "aguardando",
 	"panel_machine_agent_working": "trabalhando",
 	"panel_machine_cache_cleared": "Cache limpo · {size} liberados",
@@ -59,7 +59,6 @@
 		}
 	],
 	"panel_machine_more": "Histórico, cache e disco",
-	"panel_machine_no_reading": "sem leitura",
 	"panel_machine_orphans": [
 		{
 			"declarations": [
@@ -85,6 +84,7 @@
 	"panel_machine_queue": "Tarefas pesadas",
 	"panel_machine_queue_empty": "nenhuma agora",
 	"panel_machine_queue_state": "{running} rodando, {waiting} esperando",
+	"panel_machine_queue_what": "Builds e testes se revezam neste computador.",
 	"panel_machine_reading": "Lendo dados da máquina…",
 	"panel_machine_report_retry_hint": "O Atlas não conseguiu ler a carga, a fila ou os terminais. Ele tenta de novo a cada poucos segundos.",
 	"panel_machine_report_unavailable": "Relatório da máquina indisponível",

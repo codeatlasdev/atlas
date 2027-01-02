@@ -76,6 +76,8 @@ export const hostd =
 		const answers: Record<string, unknown> = {
 			info: { parts_off: [] },
 			mobile_devices: { devices: [] },
+			chat_list: { chats: [] },
+			running_list: { running: [] },
 			fs_read: { data: "", truncated: false },
 			...named,
 		};

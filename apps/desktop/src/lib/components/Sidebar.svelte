@@ -80,6 +80,10 @@
 		void folders.load(folderRoot);
 		chats.watch();
 	});
+	$effect(() => {
+		if (!folderRoot || !chats.answered) return;
+		chats.keep(new Set([...folders.pins(folderRoot), ...folders.of(folderRoot).flatMap((f) => f.items)]));
+	});
 	let looseOver = $state(false);
 	/** The folders load with the first of them; their room is remembered, so the rows under them stay put. */
 	const foldersRoom = $derived(`folders:${activeRepo?.id}`);
@@ -91,7 +95,8 @@
 	const channelsRoom = $derived(`channels:${activeRepo?.id}`);
 	let channelsHeight = $state<number>();
 	$effect(() => {
-		if (channelsHeight !== undefined) keepPeopleRoom(channelsRoom, channelsHeight);
+		// Nothing yet is not "no channels": the room of last time stays until they are there.
+		if (channelsHeight) keepPeopleRoom(channelsRoom, channelsHeight);
 	});
 	let filtering = $derived(!!sidebar.filter.trim());
 	const lastActive = (r: ProjectView) =>
@@ -336,7 +341,10 @@
 						<Lazy
 							load={() => import("#lib/sessions/Entries.svelte")}
 							props={{ entries: pins, twins: new Set<string>(), root }}
-						/>
+						>
+							<!-- A row is 28px and the list's gap 1px. -->
+							{#snippet pending()}<div style:height="{pins.length * 29}px"></div>{/snippet}
+						</Lazy>
 					</div>
 				{/if}
 				{#if root && folders.of(root).length}

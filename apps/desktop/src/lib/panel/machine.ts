@@ -1,3 +1,4 @@
+import { formatNumber } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
 import { human, type HeavyStatus } from "./heavy.ts";
 
@@ -91,7 +92,8 @@ const GB = 1 << 30;
 export function bytes(n: number): string {
 	if (n < GB) return `${Math.round(n / MB)} MB`;
 	const g = n / GB;
-	return g < 10 ? `${g.toFixed(1)} GB` : `${Math.round(g)} GB`;
+	const digits = g < 10 ? 1 : 0;
+	return `${formatNumber(g, { minimumFractionDigits: digits, maximumFractionDigits: digits })} GB`;
 }
 
 const clamp = (n: number) => Math.min(1, Math.max(0, n));

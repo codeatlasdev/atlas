@@ -207,7 +207,7 @@
 	"sidebar_kept_chat": "Chat",
 	"sidebar_kept_closed": "closed",
 	"sidebar_kept_ended": "ended",
-	"sidebar_kept_idle": "engine on",
+	"sidebar_kept_idle": "still running",
 	"sidebar_kept_running": "running",
 	"sidebar_kept_waiting": "waiting for you",
 	"sidebar_kept_working": "working",

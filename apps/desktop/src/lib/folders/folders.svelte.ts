@@ -35,7 +35,9 @@ export function parseFolders(reply: unknown): Folder[] {
 						...(typeof f.color === "string" ? { color: f.color } : {}),
 						...(typeof f.icon === "string" ? { icon: f.icon } : {}),
 						collapsed: f.collapsed === true,
-						items: Array.isArray(f.items) ? f.items.filter((i) => typeof i === "string") : [],
+						items: Array.isArray(f.items)
+							? [...new Set<string>(f.items.filter((i) => typeof i === "string"))]
+							: [],
 					},
 				]
 			: [],
@@ -46,7 +48,7 @@ export function parseFolders(reply: unknown): Folder[] {
 /** The `pins` of a `project_folder_list` reply: what is shown first, also while closed. */
 export const parsePins = (reply: unknown): string[] => {
 	const pins = (reply as { pins?: unknown } | null)?.pins;
-	return Array.isArray(pins) ? pins.filter((p) => typeof p === "string") : [];
+	return Array.isArray(pins) ? [...new Set<string>(pins.filter((p) => typeof p === "string"))] : [];
 };
 
 /** What a refusal of hostd says to the person. */
@@ -68,9 +70,11 @@ function words(error: unknown): string {
 /** The folders as last seen: drawn before hostd answers, so that no row moves under the pointer on a start. */
 const SEEN = "atlas.folders.seen";
 
-function seen(): Record<string, Folder[]> {
+const SEEN_PINS = "atlas.pins.seen";
+
+function seen<T>(key: string): Record<string, T> {
 	try {
-		return JSON.parse(globalThis.localStorage?.getItem(SEEN) ?? "{}");
+		return JSON.parse(globalThis.localStorage?.getItem(key) ?? "{}");
 	} catch {
 		return {};
 	}
@@ -86,8 +90,10 @@ class Folders {
 
 	#pins = $state<Record<string, string[]>>({});
 
+	#seenPins: Record<string, string[]> | undefined;
+
 	pins(root: string): string[] {
-		return this.#pins[root] ?? [];
+		return this.#pins[root] ?? (this.#seenPins ??= seen<string[]>(SEEN_PINS))[root] ?? [];
 	}
 
 	isPinned(root: string, item: string): boolean {
@@ -117,7 +123,7 @@ class Folders {
 	}
 
 	of(root: string): Folder[] {
-		return this.#by[root] ?? (this.#seen ??= seen())[root] ?? [];
+		return this.#by[root] ?? (this.#seen ??= seen<Folder[]>(SEEN))[root] ?? [];
 	}
 
 	/** The folder of `root` that holds `item`. */
@@ -138,14 +144,16 @@ class Folders {
 			return null;
 		});
 		if (reply) {
-			this.#pins[root] = parsePins(reply);
-			this.remember(root, parseFolders(reply));
+			this.remember(root, parseFolders(reply), parsePins(reply));
 		}
 	}
 
-	remember(root: string, list: Folder[]): void {
+	remember(root: string, list: Folder[], pins = this.pins(root)): void {
 		this.#by[root] = list;
-		globalThis.localStorage?.setItem(SEEN, JSON.stringify({ ...(this.#seen ??= seen()), ...this.#by }));
+		this.#pins[root] = pins;
+		const keep = (key: string, value: object) => globalThis.localStorage?.setItem(key, JSON.stringify(value));
+		keep(SEEN, { ...(this.#seen ??= seen<Folder[]>(SEEN)), ...this.#by });
+		keep(SEEN_PINS, { ...(this.#seenPins ??= seen<string[]>(SEEN_PINS)), ...this.#pins });
 	}
 
 	#listen(): void {

@@ -24,12 +24,35 @@
 	} = $props();
 
 	let open = $state(false);
+	let strips: HTMLElement | undefined = $state();
+	/** The helpers whose row is on screen now. */
+	let inSight = $state.raw<ReadonlySet<string>>(new Set());
+	$effect(() => {
+		const chat = strips?.closest("[data-chat]");
+		if (!chat || !running.length || typeof IntersectionObserver === "undefined") return;
+		const seen = new Set<string>();
+		const io = new IntersectionObserver((entries) => {
+			for (const e of entries) {
+				const id = (e.target as HTMLElement).dataset.child!;
+				if (e.isIntersecting) seen.add(id);
+				else seen.delete(id);
+			}
+			inSight = new Set(seen);
+		});
+		for (const c of running) {
+			const row = chat.querySelector(`[data-child="${CSS.escape(c.id)}"]`);
+			if (row) io.observe(row);
+		}
+		return () => io.disconnect();
+	});
+	/** Open, it stays: the person is using it. */
+	const repeated = $derived(!open && running.every((c) => inSight.has(c.id)));
 	const waiting = $derived(running.filter((c) => c.state === "waiting").length);
 	const clock = tickWhile(() => running.length === 1 || (open && running.length > 0));
 </script>
 
 {#if running.length || plan}
-	<div class="strips">
+	<div class="strips" bind:this={strips}>
 		{#if plan}
 			<div class="plan">
 				<ListTodo size={13} aria-hidden="true" />
@@ -38,7 +61,8 @@
 			</div>
 		{/if}
 		{#if running.length}
-			<button type="button" class="count" aria-expanded={open} onclick={() => (open = !open)}>
+			<!-- Kept in the tree while its rows are in sight, so that the box does not jump as they scroll. -->
+			<button class:repeated type="button" class="count" aria-expanded={open} onclick={() => (open = !open)}>
 				<i aria-hidden="true"></i>
 				{m.chat_running_count({ count: running.length - waiting })}
 				{#if waiting}· {m.chat_waiting_count({ count: waiting })}{/if}
@@ -74,6 +98,9 @@
 {/if}
 
 <style>
+	.repeated {
+		visibility: hidden;
+	}
 	.one {
 		min-width: 0;
 		overflow: hidden;

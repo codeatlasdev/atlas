@@ -59,7 +59,6 @@
 		}
 	],
 	"panel_machine_more": "History, cache and disk",
-	"panel_machine_no_reading": "no reading",
 	"panel_machine_orphans": [
 		{
 			"declarations": [
@@ -85,6 +84,7 @@
 	"panel_machine_queue": "Heavy tasks",
 	"panel_machine_queue_empty": "none now",
 	"panel_machine_queue_state": "{running} running, {waiting} waiting",
+	"panel_machine_queue_what": "Builds and test runs take turns on this computer.",
 	"panel_machine_reading": "Reading the machine…",
 	"panel_machine_report_retry_hint": "Atlas could not read the load, queue or terminals. It retries every few seconds.",
 	"panel_machine_report_unavailable": "Machine report unavailable",

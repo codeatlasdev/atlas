@@ -14,7 +14,8 @@
 	import { m } from "#lib/i18n/m.ts";
 	import { showChat } from "#lib/projectChat/chats.svelte.ts";
 	import { chats } from "#lib/sessions/chats.svelte.ts";
-	import { endChat } from "#lib/sessions/end.ts";
+	import { askEndTerminal, endChat } from "#lib/sessions/end.ts";
+	import { keepPeopleRoom, peopleRoom } from "#lib/place/peopleRoom.ts";
 	import { requestClose } from "#lib/shell/closeTab.ts";
 	import type { AgentState } from "#lib/stores/agents.svelte.ts";
 	import { showTab } from "#lib/stores/openAgents.ts";
@@ -97,7 +98,6 @@
 			} else if (tab && !tab.watch) await requestClose([tab.id]);
 			else {
 				// No tab to close: what ending it would lose is asked here.
-				const { lossesOf, confirmLoss } = await import("#lib/shell/loses.ts");
 				const stand = kept ?? {
 					id: r.id,
 					pty: r.id,
@@ -107,11 +107,7 @@
 					groupId: "",
 					createdAt: 0,
 				};
-				const ok = await confirmLoss(await lossesOf([stand]), {
-					confirmLabel: m.sidebar_end(),
-					after: m.shell_commands_loss_ends_now(),
-				});
-				if (!ok) return;
+				if (!(await askEndTerminal(stand, name(r)))) return;
 				if (kept) endDetached(kept.id);
 				else await host.ptyKill(r.id);
 			}
@@ -130,11 +126,20 @@
 		await Promise.all([read(), chats.load()]);
 	}
 
+	/** The list arrives after the drawer: its room of last time is held, so nothing under it moves. */
+	const ROOM = "running";
+	let height = $state(0);
+	$effect(() => {
+		if (rows && height) keepPeopleRoom(ROOM, height);
+	});
+
 	const resting = $derived((rows ?? []).filter((r) => r.can_suspend).map((r) => r.id));
 </script>
 
-{#if rows}
-	<section aria-label={m.panel_running_title()}>
+{#if !rows}
+	<div style:height="{peopleRoom(ROOM)}px"></div>
+{:else}
+	<section aria-label={m.panel_running_title()} bind:clientHeight={height}>
 		<header>
 			<h3>{m.panel_running_title()}</h3>
 			{#if resting.length > 1}
@@ -157,13 +162,17 @@
 						</div>
 						<span class="about">{about(r)}</span>
 						<div class="act">
-							<Button size="sm" variant="ghost" onclick={() => void open(r)}>{m.common_action_open()}</Button>
+							<Button size="sm" onclick={() => void open(r)}>{m.common_action_open()}</Button>
 							{#if r.can_suspend}
 								<Button size="sm" variant="ghost" onclick={() => void suspend([r.id])}>
 									{m.panel_running_suspend()}
 								</Button>
 							{/if}
-							<Button size="sm" variant="ghost" onclick={() => void end(r)}>{m.sidebar_end()}</Button>
+							<span class="end">
+								<Button size="sm" variant="ghost" tone="danger" onclick={() => void end(r)}>
+									{m.sidebar_end()}
+								</Button>
+							</span>
 						</div>
 					</div>
 				</li>
@@ -240,6 +249,8 @@
 	.act {
 		display: flex;
 		gap: 4px;
-		margin-left: -8px;
+	}
+	.end {
+		margin-left: auto;
 	}
 </style>

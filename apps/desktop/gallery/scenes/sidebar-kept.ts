@@ -6,6 +6,22 @@ import { scene } from "../scene.ts";
 
 const cwd = views.detected.root;
 const answer = withFolders.backend.host_call;
+const chatList = [
+	{ conversation: "c-old", agent: "omp", cwd, title: "Checkout rounding", state: "idle" },
+	{ conversation: "c-pin", agent: "claude", cwd, title: "Weekly plan" },
+	{ conversation: "c-bg", agent: "codex", cwd, title: "Migrate the tests", state: "working" },
+];
+
+// What the app remembers of last time: the kept rows have their place before hostd answers.
+const remembered = JSON.parse(localStorage.getItem("atlas.folders.seen")!) as Record<
+	string,
+	{ id: string; items: string[] }[]
+>;
+remembered[cwd]!.find((f) => f.id === "f1")!.items.push("chat:c-old");
+localStorage.setItem("atlas.folders.seen", JSON.stringify(remembered));
+localStorage.setItem("atlas.pins.seen", JSON.stringify({ [cwd]: ["chat:c-pin"] }));
+localStorage.setItem("atlas.chats.seen", JSON.stringify(chatList.map(({ state: _, ...c }) => c)));
+localStorage.setItem("atlas.place.peopleRoom.folders:shop", "226");
 
 /** What stays after a tab closes: a pinned chat, a closed one in its folder, the folder that holds the one on screen. */
 export default scene({
@@ -14,14 +30,7 @@ export default scene({
 	backend: {
 		...withFolders.backend,
 		host_call: async (call: { cmd: string; args?: { host?: string } }) => {
-			if (call.cmd === "chat_list")
-				return {
-					chats: [
-						{ conversation: "c-old", agent: "omp", cwd, title: "Checkout rounding", state: "idle" },
-						{ conversation: "c-pin", agent: "claude", cwd, title: "Weekly plan" },
-						{ conversation: "c-bg", agent: "codex", cwd, title: "Migrate the tests", state: "working" },
-					],
-				};
+			if (call.cmd === "chat_list") return { chats: chatList };
 			if (call.cmd === "project_folder_list") {
 				const reply = (await answer(call)) as { folders: { id: string; items: string[] }[] };
 				return {

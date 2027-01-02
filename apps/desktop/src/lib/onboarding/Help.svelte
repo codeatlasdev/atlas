@@ -40,7 +40,7 @@
 				<b>{here.title}</b>
 				<p>{here.body}</p>
 				<button class="link" onclick={() => open(docsPage(here.doc))}>
-					<BookOpen size={14} aria-hidden="true" />{m.onboarding_help_docs_row()}
+					<BookOpen size={14} class="low" aria-hidden="true" />{m.onboarding_help_docs_row()}
 				</button>
 			</div>
 		</section>
@@ -48,14 +48,14 @@
 		<section aria-labelledby="help-more">
 			<h3 id="help-more">{m.onboarding_help_more()}</h3>
 			<button class="row" onclick={() => go(() => onboarding.startTour())}>
-				<Compass size={16} aria-hidden="true" /><span>{m.shell_commands_take_the_tour()}</span>
+				<Compass size={16} class="low" aria-hidden="true" /><span>{m.shell_commands_take_the_tour()}</span>
 			</button>
 			<button class="row" onclick={() => go(() => (onboarding.shortcutsOpen = true))}>
 				<Keyboard size={16} aria-hidden="true" /><span>{m.onboarding_help_shortcuts_row()}</span>
 				<kbd>?</kbd>
 			</button>
 			<button class="row" onclick={() => go(onboarding.showChecklist)}>
-				<ListChecks size={16} aria-hidden="true" />
+				<ListChecks size={16} class="low" aria-hidden="true" />
 				<span>{m.onboarding_help_checklist_row({ done: done.done, total: done.total })}</span>
 			</button>
 			<button class="row" onclick={() => go(updates.showWhatsNew)}>
@@ -136,6 +136,11 @@
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
+	}
+	/* These drawings sit high in their box. */
+	.help :global(svg.low) {
+		position: relative;
+		top: 0.75px;
 	}
 	small {
 		font-size: 11.5px;

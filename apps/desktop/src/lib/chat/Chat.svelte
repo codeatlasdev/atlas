@@ -292,7 +292,7 @@
 				bind:transcript
 				{turns}
 				options={reading}
-				actions={{ ...cardActions, stop: cardActions?.stop ?? composer.onstop }}
+				actions={{ ...cardActions, stop: cardActions?.stop ?? composer.onstop, stopChild: onstopchild }}
 				{snippets}
 				{answeredBy}
 				{place}

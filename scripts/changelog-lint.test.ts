@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { AREAS } from "./changelog-areas.ts";
 import { changelogProblems, commandProblems } from "./changelog-lint.ts";
@@ -40,4 +43,23 @@ describe("changelogProblems", () => {
     expect(problems.map((p) => `CHANGELOG.md:${p.line}: ${p.message}`)).toEqual([]);
     expect(readNotes(root).problems).toEqual([]);
   });
+});
+
+// Incident (1.5.0-alpha.35): eight Crew notes had no Try line, which only the release said, long after they were merged.
+test("a waiting Crew note with nothing to try fails the lint, and says so; an internal one passes", () => {
+	const root = mkdtempSync(join(tmpdir(), "changelog-lint-"));
+	const lint = (body: string) => {
+		mkdirSync(join(root, "changes"), { recursive: true });
+		writeFileSync(join(root, "CHANGELOG.md"), "# Changelog\n\n## [Unreleased]\n");
+		writeFileSync(join(root, "changes/a.md"), `---\nsection: Added\nareas: crew\n---\n**A thing.** It does.${body}\n`);
+		const r = Bun.spawnSync(["bun", join(import.meta.dir, "changelog-lint.ts"), join(root, "CHANGELOG.md")]);
+		return { code: r.exitCode, out: r.stderr.toString() };
+	};
+	const missing = lint("");
+	expect(missing.code).toBe(1);
+	expect(missing.out).toContain("changes/a.md");
+	expect(missing.out).toContain("no Try line");
+	expect(lint("\nTry: Press it.").out).toContain("no catalog message");
+	expect(lint("\n<!-- internal -->").code).toBe(0);
+	rmSync(root, { recursive: true });
 });

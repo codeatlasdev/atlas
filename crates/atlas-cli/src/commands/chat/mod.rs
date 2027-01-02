@@ -642,7 +642,7 @@ async fn run(command: ChatCommand, there: Option<HostClient>, json: bool) -> Res
             export::export(&host, &conversation, format, output.as_deref(), debug).await?;
         }
         ChatCommand::Trust { dir, agent, digest } => {
-            trust(&host, &dir, agent, digest, json).await?;
+            trust(&host, &dir, agent, digest, json).await?
         }
     }
     Ok(())

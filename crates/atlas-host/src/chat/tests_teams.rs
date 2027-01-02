@@ -194,10 +194,10 @@ async fn every_job_the_parent_gives_a_helper_is_reported_once() {
     assert_eq!(reports(&rig, &boss, 3).await.len(), 3);
 }
 
-// Ten rounds of review between a lead and its reviewer, with the same verdict: refused at round 4 and at the second
-// equal answer.
+// Ten rounds of review between a lead and its reviewer, with the same verdict, then thirty between strangers: nothing
+// is refused for how long two agents talk.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lead_and_its_helper_review_ten_rounds_and_strangers_stop_early() {
+async fn two_agents_talk_for_as_many_rounds_as_their_work_takes() {
     let rig = Rig::new();
     rig.script("claude", &hangs());
     rig.script("codex", &hangs());
@@ -230,27 +230,13 @@ async fn a_lead_and_its_helper_review_ten_rounds_and_strangers_stop_early() {
         ],
     );
     rig.send(&other, "s1", "go").await;
-    let mut refused = None;
     let mut last = json!({"to": named[0], "text": "ping 0", "ask": true});
-    for round in 1..=8 {
-        let (from, to) = if round % 2 == 1 {
-            (&lead, &named[1])
-        } else {
-            (&stranger, &named[0])
-        };
-        let _ = to;
-        match crate::mail::put_as(&rig.hub, from, last.clone()) {
-            Ok(sent) => {
-                last = json!({"reply_to": sent["id"], "text": format!("pong {round}")});
-            }
-            Err(e) => {
-                refused = Some((round, format!("{e:?}")));
-                break;
-            }
-        }
+    for round in 1..=30 {
+        let from = if round % 2 == 1 { &lead } else { &stranger };
+        let sent = crate::mail::put_as(&rig.hub, from, last.clone())
+            .unwrap_or_else(|e| panic!("stranger round {round}: {e:?}"));
+        last = json!({"reply_to": sent["id"], "text": format!("pong {round}")});
     }
-    let (round, why) = refused.expect("two strangers must not talk for ever");
-    assert!(round <= 7 && why.contains("loop"), "{round} {why}");
 }
 
 // A helper that waits for a permission looked 'working', and its parent was not told.

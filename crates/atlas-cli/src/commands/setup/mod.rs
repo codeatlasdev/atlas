@@ -765,6 +765,27 @@ fn finish_dry_run(agent: Agent, plan: &Plan, uninstall: bool) {
     }
 }
 
+/// The agents set up here whose files are not what this atlas writes (`atlas doctor`).
+pub(crate) fn outdated() -> Vec<&'static str> {
+    let Ok(env) = Env::from_process() else {
+        return Vec::new();
+    };
+    Agent::ALL
+        .into_iter()
+        .filter(|agent| {
+            let Ok(paths) = agent.resolve(&env, Scope::User, None) else {
+                return false;
+            };
+            let command = shared::resolve_command(&env, &mut Vec::new());
+            paths.hooks_installed()
+                && command
+                    .and_then(|c| paths.plan_install(Scope::User, false, &c))
+                    .is_ok_and(|plan| plan.has_changes())
+        })
+        .map(Agent::name)
+        .collect()
+}
+
 /// `atlas update` hook: refresh what a previous `atlas setup <agent> --apply` created, at user
 /// scope and (when run inside an atlas project) at project scope. Silent when nothing was
 /// set up; never touches foreign entries.

@@ -129,33 +129,6 @@ async fn all_answer_then_only_the_named_one_and_a_restart_loses_nothing() {
     assert!(!rig.told("claude").contains("only you"));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn agents_that_name_each_other_stop_at_the_limit_and_the_thread_says_so() {
-    let rig = ChannelRig::new();
-    // Each answer names both: the author is never woken by its own words.
-    rig.reply("claude", "@Claude-Code @Claude-Code-2 your turn");
-    let (id, items) = channel(&rig, &["claude", "claude"]).await;
-    let v = ok(&rig, "channel_get", json!({"id": id})).await;
-    assert_eq!(v["members"][1]["handle"], "Claude-Code-2");
-    let text = "@Claude-Code start";
-    ok(
-        &rig,
-        "channel_send",
-        json!({"id": id, "client_id": "m1", "text": text}),
-    )
-    .await;
-    let v = until(&rig, &id, |v| {
-        v["waiting"] == 0 && said(v).iter().any(|(_, t)| t == "wake_limit")
-    })
-    .await;
-    let answers = said(&v)
-        .iter()
-        .filter(|(who, _)| items.contains(who))
-        .count();
-    // The one the person addressed, then one per wake.
-    assert_eq!(answers, 1 + usize::from(WAKES_MAX), "{v:#}");
-}
-
 /// The rule of every message between agents holds in a channel too.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agent_that_asks_first_cannot_wake_one_that_does_not() {
@@ -261,10 +234,10 @@ async fn chats(rig: &ChannelRig, agents: &[&str]) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_agent_makes_a_channel_and_the_members_talk_alone_until_the_limit() {
+async fn an_agent_makes_a_channel_and_the_members_talk_alone() {
     let rig = ChannelRig::new();
-    rig.reply("claude", "@omp your turn");
-    rig.reply("omp", "@Claude-Code-2 @Claude-Code your turn");
+    rig.reply("claude", "done");
+    rig.reply("omp", "@Claude-Code-2 your turn");
     let items = chats(&rig, &["claude", "claude", "omp"]).await;
     items.iter().for_each(|i| rig.bypass(i));
     let made = as_agent(
@@ -299,23 +272,10 @@ async fn an_agent_makes_a_channel_and_the_members_talk_alone_until_the_limit() {
     .unwrap();
     assert_eq!(sent["woke"], json!(["omp"]), "{sent}");
     let v = until(&rig, &id, |v| {
-        quiet(v) && said(v).iter().any(|(_, t)| t == "wake_limit")
+        quiet(v) && said(v).iter().any(|(w, _)| w == &items[1])
     })
     .await;
-    let lines = said(&v);
-    for who in &items[1..] {
-        assert!(lines.iter().any(|(w, _)| w == who), "{v:#}");
-    }
-    // One wake was the send itself; each answer that woke counted one.
-    let woken: usize = v["lines"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|l| l["who"] != "person")
-        .map(|l| l["to"].as_array().map_or(0, Vec::len))
-        .sum();
-    assert!(woken >= usize::from(WAKES_MAX), "{woken}: {v:#}");
-    assert!(lines.len() > 1 + usize::from(WAKES_MAX) / 2, "{v:#}");
+    assert!(said(&v).iter().any(|(w, _)| w == &items[2]), "{v:#}");
     assert!(rig.told("omp").contains("cannot approve or allow anything"));
     // An agent's own channel, and nobody else's, is what it may change.
     let err = as_agent(&rig, &items[1], "channel_delete", json!({"id": id})).unwrap_err();
@@ -427,39 +387,4 @@ async fn what_a_chat_posted_in_its_turn_is_not_posted_again_as_its_answer() {
         ],
         "{v:#}"
     );
-}
-
-/// The count is of one hour, counted from its first wake: after it the agents wake each other again with no person.
-#[tokio::test(flavor = "multi_thread")]
-async fn an_hour_after_the_first_wake_the_agents_wake_each_other_again() {
-    let rig = ChannelRig::new();
-    rig.reply("claude", "@Claude-Code @Claude-Code-2 your turn");
-    let (id, items) = channel(&rig, &["claude", "claude"]).await;
-    ok(
-        &rig,
-        "channel_send",
-        json!({"id": id, "client_id": "m1", "text": "@Claude-Code start"}),
-    )
-    .await;
-    until(&rig, &id, |v| {
-        v["waiting"] == 0 && said(v).iter().any(|(_, t)| t == "wake_limit")
-    })
-    .await;
-    let post = |client: &str| {
-        as_agent(
-            &rig,
-            &items[0],
-            "channel_send",
-            json!({"id": id, "client_id": client, "text": "@Claude-Code-2 more"}),
-        )
-        .unwrap()
-    };
-    assert_eq!(post("1")["woke"], json!([]));
-
-    let file = rig.hub.dir.join("channels").join(&id).join("channel.json");
-    let mut stored: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    stored["first_wake"] = (stored["first_wake"].as_u64().unwrap() - WAKES_MS).into();
-    std::fs::write(&file, stored.to_string()).unwrap();
-
-    assert_eq!(post("2")["woke"], json!(["Claude-Code-2"]));
 }

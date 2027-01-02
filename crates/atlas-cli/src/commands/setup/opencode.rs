@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use atlas_i18n::t;
+use serde_json::{Value, json};
 
 use super::plan::{Action, Item, Op, Plan, SkillsTarget};
 use super::shared::read_opt;
@@ -76,7 +77,76 @@ impl Paths {
     }
 }
 
-pub fn plan_install(paths: &Paths, _scope: Scope, _force: bool, _command: &str) -> Result<Plan> {
+/// The MCP entry that gives OpenCode the tools in a terminal (a chat is given it by hostd), merged into the person's
+/// `opencode.json`. `None`: the file is not plain JSON (comments), so it is left alone. An `atlas` server someone else
+/// wrote is theirs.
+fn with_mcp(existing: Option<&str>, command: Option<&str>) -> Option<String> {
+    let mut root: Value = match existing {
+        Some(text) if !text.trim().is_empty() => serde_json::from_str(text).ok()?,
+        _ => json!({}),
+    };
+    let servers = root
+        .as_object_mut()?
+        .entry("mcp")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()?
+        .entry("servers")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()?;
+    let ours = |v: &Value| {
+        v["command"][1] == "mcp"
+            && v["command"][0]
+                .as_str()
+                .is_some_and(|c| Path::new(c).file_stem().is_some_and(|s| s == "atlas"))
+    };
+    if servers.get("atlas").is_some_and(|v| !ours(v)) {
+        return None;
+    }
+    match command {
+        Some(command) => {
+            let entry = json!({"type": "local", "command": [command, "mcp"], "codemode": false});
+            servers.insert("atlas".into(), entry);
+        }
+        None => {
+            servers.remove("atlas")?;
+        }
+    }
+    let mut out = serde_json::to_string_pretty(&root).ok()?;
+    out.push('\n');
+    Some(out)
+}
+
+fn mcp_item(paths: &Paths, command: Option<&str>) -> Result<Option<Item>> {
+    let path = paths.boundary.join("opencode.json");
+    let existing = read_opt(&path)?;
+    if command.is_none() && existing.is_none() {
+        return Ok(None);
+    }
+    let Some(desired) = with_mcp(existing.as_deref(), command) else {
+        return Ok(None);
+    };
+    let same = existing.as_deref().is_some_and(|had| {
+        serde_json::from_str::<Value>(had).ok() == serde_json::from_str::<Value>(&desired).ok()
+    });
+    let action = match (&existing, command) {
+        _ if same => Action::UpToDate,
+        (None, _) => Action::Create,
+        (Some(_), Some(_)) => Action::Update,
+        (Some(_), None) => Action::Remove,
+    };
+    Ok(Some(Item {
+        label: t!("cmd_setup_label_plugin"),
+        path,
+        action,
+        detail: "mcp.servers.atlas".into(),
+        op: match action {
+            Action::UpToDate => Op::None,
+            _ => Op::WriteFile(desired),
+        },
+    }))
+}
+
+pub fn plan_install(paths: &Paths, _scope: Scope, _force: bool, command: &str) -> Result<Plan> {
     let mut plan = Plan::default();
     let desired = render_plugin();
     let existing = read_opt(&paths.plugin_file)?;
@@ -103,6 +173,8 @@ pub fn plan_install(paths: &Paths, _scope: Scope, _force: bool, _command: &str) 
             _ => Op::None,
         },
     });
+    // After the plugin: the first item is the plugin's.
+    plan.items.extend(mcp_item(paths, Some(command))?);
     Ok(plan)
 }
 
@@ -121,6 +193,7 @@ pub fn plan_install_force(paths: &Paths) -> Result<Plan> {
 
 pub fn plan_uninstall(paths: &Paths, force: bool) -> Result<Plan> {
     let mut plan = Plan::default();
+    plan.items.extend(mcp_item(paths, None)?);
     let existing = read_opt(&paths.plugin_file)?;
     let action = match existing.as_deref() {
         None => Action::Absent,
@@ -161,6 +234,25 @@ pub fn installed(paths: &Paths) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mcp_entry_joins_the_persons_config_and_leaves_what_is_theirs() {
+        let had = r#"{"model":"m","mcp":{"servers":{"other":{"type":"remote","url":"u"}}}}"#;
+        let with = with_mcp(Some(had), Some("atlas")).unwrap();
+        let v: Value = serde_json::from_str(&with).unwrap();
+        assert_eq!(
+            v["mcp"]["servers"]["atlas"]["command"],
+            json!(["atlas", "mcp"])
+        );
+        assert_eq!(v["mcp"]["servers"]["other"]["url"], "u");
+        assert_eq!(v["model"], "m");
+        let without: Value = serde_json::from_str(&with_mcp(Some(&with), None).unwrap()).unwrap();
+        assert!(without["mcp"]["servers"].get("atlas").is_none());
+        // Their own server of that name, and a file with comments: not touched.
+        let theirs = r#"{"mcp":{"servers":{"atlas":{"type":"remote","url":"u"}}}}"#;
+        assert_eq!(with_mcp(Some(theirs), Some("atlas")), None);
+        assert_eq!(with_mcp(Some("{ // mine\n}"), Some("atlas")), None);
+    }
     use crate::commands::setup::plan::apply;
 
     fn env_with_tmp(tmp: &Path) -> Env {

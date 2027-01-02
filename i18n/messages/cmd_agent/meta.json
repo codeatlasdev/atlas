@@ -25,9 +25,6 @@
 	"cmd_agent_err_hostd_old": {
 		"description": "`atlas agent` output: err hostd old"
 	},
-	"cmd_agent_err_loop": {
-		"description": "`atlas agent` output: err loop"
-	},
 	"cmd_agent_err_members": {
 		"description": "`atlas agent` output: err members"
 	},
@@ -47,14 +44,8 @@
 	"cmd_agent_err_quiet": {
 		"description": "`atlas agent` output: err quiet"
 	},
-	"cmd_agent_err_rate": {
-		"description": "`atlas agent` output: err rate"
-	},
 	"cmd_agent_err_renamed": {
 		"description": "`atlas agent` output: err renamed"
-	},
-	"cmd_agent_err_repeated": {
-		"description": "`atlas agent` output: err repeated"
 	},
 	"cmd_agent_err_sandbox": "CLI refusal inside an engine's command sandbox",
 	"cmd_agent_err_too_long": {
@@ -170,9 +161,6 @@
 	},
 	"cmd_agent_why_engine": "Why a message was not delivered",
 	"cmd_agent_why_failed": "Why a message was not answered",
-	"cmd_agent_why_limit": {
-		"description": "`atlas agent` output: why limit"
-	},
 	"cmd_agent_why_members": "Why a message was refused",
 	"cmd_agent_why_more_power": "Why a message to an agent was refused",
 	"cmd_agent_why_paused": "Why a message waits",
@@ -182,10 +170,8 @@
 	"cmd_agent_why_quiet": {
 		"description": "`atlas agent` output: why quiet"
 	},
-	"cmd_agent_why_repeat": {
-		"description": "`atlas agent` output: why repeat"
-	},
 	"cmd_agent_why_silent": "Why a message waits",
+	"cmd_agent_why_slowed": "`atlas agent` output: why a message waits",
 	"cmd_agent_why_taken": "Why a message waits",
 	"cmd_agent_why_unknown": "State of a message whose send has no known result",
 	"cmd_agent_you": {

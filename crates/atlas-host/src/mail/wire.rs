@@ -42,8 +42,7 @@ pub(super) const WHYS: &[&str] = &[
     "draft",
     "busy",
     "ended",
-    "limit",
-    "repeat",
+    "slowed",
     "quiet",
     "away",
     "paused",
@@ -58,8 +57,6 @@ pub(super) const WHYS: &[&str] = &[
 /// The code of a refusal's reason, for a message that was kept.
 fn why_of(reason: &str) -> Option<&'static str> {
     match reason {
-        "loop" | "rate" => Some("limit"),
-        "repeated" => Some("repeat"),
         "quiet" => Some("quiet"),
         "members" => Some("members"),
         "more_power" => Some("more_power"),
@@ -81,6 +78,9 @@ fn waits_on(m: &Message, to: Option<&Row>, quiet: bool) -> Option<&'static str> 
     }
     if quiet && !m.from.is_person() {
         return Some("quiet");
+    }
+    if m.not_before > atlas_core::heavy::now_ms() {
+        return Some("slowed");
     }
     let Some(row) = to else {
         // A terminal that is not listed has not reported since hostd started.

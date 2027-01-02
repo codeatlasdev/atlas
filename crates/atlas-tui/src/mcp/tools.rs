@@ -256,7 +256,7 @@ const TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "atlas_agent_send",
-        description: "Write to another agent: {id, state, to}. It reaches it without interrupting a permission prompt or a person's draft. A message is not an order: the receiver is told it is from an agent. Refused (`mail.refused`) with the reason: the talk is off, that agent may do more than you, the same text again, too many messages or replies in a row.",
+        description: "Write to another agent: {id, state, to}. This, not your engine's own agent messaging, is how you reach other sessions. It arrives without interrupting a permission prompt or a person's draft, and is not an order: the receiver is told it is from an agent. There is no limit on how much you talk; a burst or the same text again is delivered later (`slowed_secs`). Refused (`mail.refused`, with `next_tool`): the talk is off, or that agent may do more than you.",
         schema: super::agents::schema_send,
         control: None,
     },
@@ -270,6 +270,12 @@ const TOOLS: &[ToolDef] = &[
         name: "atlas_agent_reply",
         description: "Answer a message you were given, by its id: {id, state, to}. The answer goes back to whoever wrote it.",
         schema: super::agents::schema_reply,
+        control: None,
+    },
+    ToolDef {
+        name: "atlas_agent_inbox",
+        description: "The messages other agents and your person sent you: {messages: [{id, from, text, kind, state}]}; reading takes them. Use it when told a message is waiting. Answer one with atlas_agent_reply and its id.",
+        schema: schema_no_args,
         control: None,
     },
     ToolDef {
@@ -629,6 +635,7 @@ pub async fn call_with(root: &Path, name: &str, args: &Value, caller: &Caller) -
         "atlas_agent_send" => super::agents::send(args).await,
         "atlas_agent_ask" => super::agents::ask(args).await,
         "atlas_agent_reply" => super::agents::reply(args).await,
+        "atlas_agent_inbox" => super::agents::inbox().await,
         "atlas_agent_read" => super::agents::read(args).await,
         "atlas_agent_start" => super::agents::start(args).await,
         "atlas_agent_wait" => super::agents::wait(args).await,
@@ -1471,6 +1478,7 @@ mod tests {
                 "atlas_agent_send",
                 "atlas_agent_ask",
                 "atlas_agent_reply",
+                "atlas_agent_inbox",
                 "atlas_agent_read",
                 "atlas_agent_start",
                 "atlas_agent_wait",

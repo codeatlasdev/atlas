@@ -42,6 +42,8 @@ const SUPPORTED_VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", 
 const BATCH_VERSION: &str = "2025-03-26";
 
 const INSTRUCTIONS: &str = "Atlas dev-environment tools for this project. Start with atlas_status. \
+To talk to other agents and sessions use atlas_agents and atlas_agent_send/ask/reply/inbox/wait/start, not your \
+engine's own agent messaging (that is for your own subagents). \
 Read tools (status, logs, logs_search, config) work from files even when `atlas dev` is not running. \
 Control tools (restart/stop/start service, reload, run_action, wait_ready) need the stack running: start it with `atlas_up` \
 (idempotent, background; the developer's `atlas dev` attaches to it) and re-read atlas.yaml with `atlas_reload`. \

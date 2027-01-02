@@ -10,6 +10,7 @@
 	"cli_agent_crew_arg_server": "Só este crew server, com o nome que a lista deste comando mostra",
 	"cli_agent_crew_arg_state": "Sem valor: dizer como está",
 	"cli_agent_inbox_about": "As mensagens para você, ou todas elas para uma pessoa",
+	"cli_agent_intro_about": "O que um agente no Atlas recebe quando a sessão começa (para os plugins dos engines)",
 	"cli_agent_ls_about": "Os agentes rodando neste computador",
 	"cli_agent_quiet_about": "Parar todas as mensagens entre agentes, ou liberá-las de novo",
 	"cli_agent_quiet_arg_state": "Sem valor: dizer como está",

@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CI_OFF, MACOS_LEFT_OUT } from "../pr-merge-decide.ts";
 import { AREAS, CHECKS, CI_RUNS_ALL, EMBEDS, IGNORE, OVERLAY } from "./map.ts";
+import { classify } from "./plan.ts";
 
 const root = join(import.meta.dir, "..", "..");
 const read = (f: string) => readFileSync(join(root, f), "utf8");
@@ -282,12 +283,17 @@ describe("the map itself", () => {
 		for (const [, crate] of EMBEDS) expect(existsSync(join(root, "crates", crate, "Cargo.toml")), crate).toBe(true);
 	});
 
-	test("the dirs the old maps named are still claimed: a path in each root is known", () => {
-		// A top-level directory nobody maps would run everything on every change; this lists the ones that must not.
-		const known = ["crates", "apps/desktop", "apps/mobile", "services/push-relay", "site", "docs", "skills", "scripts", "packaging", "testdata"];
-		for (const d of known) {
-			const hit = Object.values(AREAS).flat().some((g) => g.startsWith(`${d}/`) || g === d);
-			expect(hit, `${d}/ is claimed by no area`).toBe(true);
-		}
+	// Incident: studio/ was in no area, so a change to the site's film ran the whole Rust suite.
+	test("every file of the repo is claimed by an area or ignored", () => {
+		const ls = Bun.spawnSync(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: root });
+		const files = ls.stdout.toString().split("\0").filter(Boolean);
+		expect(files.length).toBeGreaterThan(1000);
+		expect(classify(files).unclaimed, "add a glob to the area that reads them in scripts/checks/map.ts, or to IGNORE").toEqual([]);
+	});
+
+	test("the film studio and the site run no Rust check", () => {
+		const { areas } = classify(["studio/AGENTS.md", "studio/films/tour/film.ts", "site/src/pages/index.astro"]);
+		expect([areas.rust!.on, areas.app!.on, areas.mobile!.on]).toEqual([false, false, false]);
+		expect([areas.scripts!.on, areas.site!.on]).toEqual([true, true]);
 	});
 });

@@ -3,7 +3,8 @@
 // (scripts/checks/map.ts), with the tests of what changed and of its callers in place of the whole suites. A pass is
 // the local proof pr:merge demands (scripts/checks/proof.ts); `bun run check` runs everything.
 // Changed = committed since the merge base (scripts/lib/base.ts: --base, default origin/main), plus staged, unstaged and
-// untracked. No usable base, or a path no area claims, means everything runs (the reason is printed).
+// untracked. No usable base means everything runs (the reason is printed). A path no area claims stops it with exit 2
+// and the line to add: running the whole workspace for a file nobody mapped cost 15 minutes of Rust on a site change.
 //
 //   Every planned check runs, also after one failed, with --resume skipping what any worktree proved on these bytes
 //   (scripts/checks/run.ts; --only runs the named ones).
@@ -67,6 +68,7 @@ if (flag("--json")) {
 				everything: p.everything,
 				areas: p.areas,
 				ignored: p.ignored,
+				unclaimed: p.unclaimed,
 				workspace: p.workspace,
 				crates: p.crates,
 				commands: p.commands,
@@ -90,6 +92,14 @@ if (flag("--json")) {
 		),
 	);
 	process.exit(0);
+}
+
+if (p.unclaimed.length) {
+	console.error(`✗ ${p.unclaimed.length} changed file(s) match no area of scripts/checks/map.ts, so what to check is unknown:`);
+	for (const f of p.unclaimed) console.error(`  ${f}`);
+	console.error("Add a glob to the area that reads them in scripts/checks/map.ts (IGNORE if no check does), then run this again.");
+	console.error("To run every check anyway: bun run check:changed --all");
+	process.exit(2);
 }
 
 const dry = flag("--dry-run");

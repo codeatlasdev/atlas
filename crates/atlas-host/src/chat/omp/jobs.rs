@@ -65,6 +65,14 @@ impl Jobs {
                 self.0.insert(id.into(), title);
             }
         }
+        // What a `cmd &` leaves running: no row of the call's, which ran on past it.
+        for job in details["backgroundJobs"].as_array().into_iter().flatten() {
+            let (id, title) = (text(&job["id"]), summarize(text(&job["label"])));
+            if !id.is_empty() {
+                told(id, &title, None, ItemState::Running, out);
+                self.0.insert(id.into(), title);
+            }
+        }
         if tool == "wait" {
             for job in details["jobs"].as_array().into_iter().flatten() {
                 self.ended(text(&job["id"]), text(&job["status"]), out);
@@ -105,6 +113,15 @@ impl Jobs {
         for (id, title) in std::mem::take(&mut self.0) {
             told(&id, &title, None, ItemState::Unknown, out);
         }
+    }
+}
+
+/// What another of omp's own agents wrote to this one.
+pub(super) fn heard(message: &Value, out: &mut Outs) {
+    let details = &message["details"];
+    let (from, said) = (text(&details["from"]), text(&details["message"]));
+    if message["customType"] == "irc:incoming" && !said.is_empty() {
+        notice(out, "heard", &[("from", from), ("message", said)]);
     }
 }
 

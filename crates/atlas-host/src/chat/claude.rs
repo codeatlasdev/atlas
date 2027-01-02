@@ -24,6 +24,14 @@ use crate::engine_events::{ChildKind, FileDelta, FileOp, ItemState, RunEvent, br
 
 const MODES: [&str; 6] = [MANUAL, "acceptEdits", "plan", "auto", "dontAsk", BYPASS];
 
+/// A helper claude started in the background: its call, and what it was given.
+#[derive(Serialize, Deserialize)]
+struct Helper {
+    call: String,
+    parent: Option<String>,
+    input: Value,
+}
+
 struct Call {
     tool: String,
     input: Value,
@@ -41,6 +49,11 @@ pub(crate) struct Claude {
     steers: HashSet<String>,
     #[serde(skip)]
     calls: HashMap<String, Call>,
+    /// The background tasks that run, by claude's id: a command's name, a helper's call.
+    #[serde(default)]
+    commands: HashMap<String, String>,
+    #[serde(default)]
+    helpers: HashMap<String, Helper>,
     /// The text of the message being streamed, its id, and why it stopped.
     body: String,
     body_id: String,
@@ -278,6 +291,9 @@ impl Claude {
                 }
             }
             "status" => {
+                if v["status"] == "compacting" {
+                    notice(out, "compaction", &[("state", "start")]);
+                }
                 let mode = v["permissionMode"].as_str();
                 if mode.is_some() && mode != self.options.mode.as_deref() {
                     self.options.mode = mode.map(Into::into);
@@ -300,18 +316,50 @@ impl Claude {
                 delay_ms: num(&v["retry_delay_ms"]),
                 resets_at: usage_reset(v),
             })),
-            "task_started" if v["is_backgrounded"] == true => {
-                background(out, v, ItemState::Running);
-            }
-            "task_notification" if !self.calls.contains_key(text(&v["tool_use_id"])) => {
-                let state = match text(&v["status"]) {
-                    "completed" => ItemState::Done,
-                    "stopped" => ItemState::Cancelled,
-                    _ => ItemState::Failed,
-                };
-                background(out, v, state);
-            }
+            "task_started" if v["is_backgrounded"] == true => self.task_started(v, out),
+            "task_notification" => self.task_ended(v, out),
             _ => {}
+        }
+    }
+
+    fn task_started(&mut self, v: &Value, out: &mut Outs) {
+        let (id, call) = (text(&v["task_id"]), text(&v["tool_use_id"]));
+        // A helper is its call's row; it works until its task ends.
+        if v["task_type"] == "local_agent"
+            && let Some(c) = self.calls.get(call)
+        {
+            let helper = Helper {
+                call: call.into(),
+                parent: c.parent.clone(),
+                input: c.input.clone(),
+            };
+            self.helpers.insert(id.into(), helper);
+            return;
+        }
+        let name = text(&v["description"]);
+        self.commands.insert(id.into(), name.into());
+        background(out, id, name, v["tool_use_id"].as_str(), ItemState::Running);
+    }
+
+    fn task_ended(&mut self, v: &Value, out: &mut Outs) {
+        let state = match text(&v["status"]) {
+            "completed" => ItemState::Done,
+            "stopped" => ItemState::Cancelled,
+            _ => ItemState::Failed,
+        };
+        let id = text(&v["task_id"]);
+        if let Some(h) = self.helpers.remove(id) {
+            let mut event = subagent(&h.call, h.parent.as_deref(), &h.input, state);
+            if let RunEvent::Child { result, .. } = &mut event {
+                *result = v["summary"].as_str().map(Into::into);
+            }
+            out.push_back(Out::Event(event));
+        } else if !self.calls.contains_key(text(&v["tool_use_id"]))
+            || self.commands.contains_key(id)
+        {
+            let name = self.commands.remove(id);
+            let name = name.unwrap_or_else(|| text(&v["summary"]).into());
+            background(out, id, &name, None, state);
         }
     }
 
@@ -428,7 +476,9 @@ impl Claude {
             } else {
                 Vec::new()
             };
-            if matches!(call.tool.as_str(), "Task" | "Agent") {
+            // One still at work in the background is not done because its call returned.
+            let works = ok && self.helpers.values().any(|h| h.call == id);
+            if matches!(call.tool.as_str(), "Task" | "Agent") && !works {
                 let state = if ok {
                     ItemState::Done
                 } else {
@@ -546,6 +596,13 @@ impl Claude {
                 )));
             }
         }
+        if stopped {
+            for (_, h) in self.helpers.drain() {
+                let cancelled = ItemState::Cancelled;
+                let event = subagent(&h.call, h.parent.as_deref(), &h.input, cancelled);
+                out.push_back(Out::Event(event));
+            }
+        }
         let own = std::mem::take(&mut self.own);
         if !stopped && v["is_error"] != true {
             printed(out, &own);
@@ -618,16 +675,13 @@ fn subagent(id: &str, parent: Option<&str>, input: &Value, state: ItemState) -> 
     }
 }
 
-fn background(out: &mut Outs, v: &Value, state: ItemState) {
+/// `call`: the one that started it, which its row stands for.
+fn background(out: &mut Outs, id: &str, name: &str, call: Option<&str>, state: ItemState) {
     out.push_back(Out::Event(RunEvent::Child {
-        id: text(&v["task_id"]).into(),
-        parent: None,
+        id: id.into(),
+        parent: call.map(Into::into),
         kind: ChildKind::Background,
-        name: v["description"]
-            .as_str()
-            .or(v["summary"].as_str())
-            .unwrap_or_default()
-            .into(),
+        name: name.into(),
         title: None,
         brief: None,
         agent: None,

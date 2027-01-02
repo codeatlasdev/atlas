@@ -13,7 +13,10 @@
 // `"helper": true` is made by a helper (whose first message says `HELPER:`) and by nobody else; the log's `helper` says whose
 // request it was, and `said` is every text of the user's side.
 // A POST to `/v1/responses` is the same script in OpenAI's Responses API (codex, opencode). A step with no `name` is the
-// model's words, which end the turn: with `after_file` the test holds the last instant of a turn.
+// model's words, which end the turn: with `after_file` the test holds the last instant of a turn. A step with `status`
+// fails with that HTTP status `times` times (once) before it is answered; `namespace` is a Responses tool's. `$SESSION` in an input is the last "session ID N" a call
+// printed (codex's background terminals), `$TASK` and `$AGENT` the last background task and agent ids.
+// A request that offers `advise` is omp's advisor: it gives the note of the first step with `advisor` once.
 import fs from "node:fs";
 import http from "node:http";
 
@@ -23,12 +26,14 @@ const retry = Number(process.argv[4] || 0);
 const used = process.argv[5] ? JSON.parse(process.argv[5]) : null;
 const sse = (res, type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
 
+const failed = new Map();
+let advised = false;
 let replies = 0;
 function respond(res, call, n, words) {
   const id = `resp_${++replies}`;
   const send = (type, data) => sse(res, type, { type, ...data });
   const item = call
-    ? { type: "function_call", id: `fc_${n}`, call_id: `call_${n}`, name: call.name, arguments: JSON.stringify(call.input) }
+    ? { type: "function_call", id: `fc_${n}`, call_id: `call_${n}`, name: call.name, ...(call.namespace && { namespace: call.namespace }), arguments: JSON.stringify(call.input) }
     : { type: "message", role: "assistant", id: `msg_${replies}`, content: [{ type: "output_text", text: words, annotations: [] }] };
   send("response.created", { response: { id, created_at: 0, model: "m" } });
   send("response.output_item.added", { output_index: 0, item: call ? { ...item, arguments: "" } : { ...item, content: [] } });
@@ -65,7 +70,7 @@ http
         .filter((m) => m.role === "user")
         .flatMap((m) => (typeof m.content === "string" ? [m.content] : m.content.filter((b) => b.type === "text" || b.type === "input_text").map((b) => b.text)));
       const helper = said.some((t) => t.includes("HELPER:"));
-      const calls = all.filter((c) => !!c.helper === helper);
+      const calls = all.filter((c) => !!c.helper === helper && !c.advisor);
       if (agent && log) {
         const text = (c) => (typeof c === "string" ? c : (c || []).map((x) => x.text ?? "").join(""));
         const entry = {
@@ -86,7 +91,25 @@ http
       }
       // A question beside the turn (`/btw`) carries the turn's tools and calls none: its answer is words of its own.
       const beside = JSON.stringify((responses ? items.filter((i) => i.role === "user") : j.messages)?.at(-1) ?? "").includes("BESIDE:");
-      const step = agent && !beside ? calls[done] : undefined;
+      let step = agent && !beside ? calls[done] : undefined;
+      if (!advised && (j.tools || []).some((t) => t.name === "advise")) {
+        step = all.find((c) => c.advisor);
+        advised = !!step;
+      }
+      if (step?.status && (failed.get(step) ?? 0) < (step.times ?? 1)) {
+        failed.set(step, (failed.get(step) ?? 0) + 1);
+        res.writeHead(step.status, { "content-type": "application/json", "retry-after": "1" });
+        return res.end(JSON.stringify({ type: "error", error: { type: "overloaded_error", message: "Overloaded" } }));
+      }
+      if (step?.input) {
+        const printed = results.map((r) => JSON.stringify(r.content)).join("\n");
+        const last = (re) => [...printed.matchAll(re)].map((m) => m[1]).at(-1);
+        const input = JSON.stringify(step.input)
+          .replaceAll('"$SESSION"', last(/session ID (\d+)/g) ?? "0")
+          .replaceAll("$TASK", last(/ID: ([a-z0-9]+)/g) ?? "none")
+          .replaceAll("$AGENT", last(/agent_id\\*":\\*"([^"\\]+)/g) ?? "none");
+        step = { ...step, input: JSON.parse(input) };
+      }
       // `text` is the words of a step that calls nothing.
       const call = step?.name ? step : undefined;
       const words = beside ? "answered beside" : (step?.text ?? "done");

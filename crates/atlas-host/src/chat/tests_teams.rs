@@ -478,3 +478,38 @@ async fn a_task_and_a_report_say_who_wrote_them_and_only_those_words() {
     assert!(text.starts_with("Your helper "), "{text}");
     assert!(!text.contains("atlas agent reply"), "{text}");
 }
+
+// A helper started before a chat said who wrote what: its brief stood as the person's own words.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_brief_stored_before_from_is_said_to_be_the_parents_by_the_delegate_record() {
+    let rig = Rig::new();
+    says(&rig, 4);
+    let boss = rig.open("claude").await;
+    let (worker, _) = helper(&rig, &boss, "claude", "w1").await;
+    rig.settled(&worker, "done").await;
+    let dir = super::record::dir(&rig.hub.dir, &worker).unwrap();
+    let mut stripped = 0;
+    for file in std::fs::read_dir(dir).unwrap().flatten() {
+        let Ok(text) = std::fs::read_to_string(file.path()) else {
+            continue;
+        };
+        let lines: String = text
+            .lines()
+            .map(|l| match serde_json::from_str::<Value>(l) {
+                Ok(mut v) if v["prompt"]["from"].is_object() => {
+                    v["prompt"].as_object_mut().unwrap().remove("from");
+                    stripped += 1;
+                    format!("{v}\n")
+                }
+                _ => format!("{l}\n"),
+            })
+            .collect();
+        std::fs::write(file.path(), lines).unwrap();
+    }
+    assert!(stripped > 0, "the record held no brief to strip");
+    let thread = rig.thread(&worker).await;
+    let prompt = &thread.iter().find(|l| l["prompt"].is_object()).unwrap()["prompt"];
+    assert_eq!(prompt["from"]["kind"], "parent", "{prompt}");
+    assert_eq!(prompt["from"]["engine"], "claude", "{prompt}");
+    assert_eq!(prompt["text"], "go");
+}

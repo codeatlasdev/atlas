@@ -181,6 +181,25 @@ fn stop(hub: &Arc<Hub>, conversation: &str, origin: &str) -> Answered {
     })
 }
 
+/// Of a helper's chat: the id of the prompt that started it, and who wrote it.
+fn parent_of_helper(
+    hub: &Hub,
+    chat: &super::session::Chat,
+) -> Option<(String, super::origin::From)> {
+    let d = chat.inner.lock().record.delegation.clone()?;
+    let parent = match d.parent.strip_prefix("chat:") {
+        Some(conversation) => {
+            let r = super::record::load(&hub.dir, conversation)?;
+            (r.cwd, r.agent)
+        }
+        None => (PathBuf::new(), d.parent.rsplit(':').next()?.to_string()),
+    };
+    // The mail reads the chats to name them: never under the lock of one.
+    let name = crate::mail::names(hub, &[(d.parent.clone(), parent.0, parent.1)]).pop()?;
+    let from = super::origin::From::new(super::origin::Role::Parent, &name);
+    Some((d.client_id, from))
+}
+
 /// The most of a paged `chat_since` reply's events, in bytes: a phone drops a line over 1 MiB.
 const PAGE_BYTES: usize = 600 * 1024;
 
@@ -192,6 +211,7 @@ fn since(
     page: Option<(Option<u64>, Option<usize>)>,
 ) -> Answered {
     let chat = chat(hub, conversation)?;
+    let parent = parent_of_helper(hub, &chat);
     let inner = chat.inner.lock();
     let page = page.map(|(before, limit)| feed::Page {
         before,
@@ -201,6 +221,9 @@ fn since(
     let mut reply = inner.feed.since(r#gen, seq, page);
     for line in reply["events"].as_array_mut().into_iter().flatten() {
         super::origin::upgrade(line);
+        if let Some((client_id, parent)) = &parent {
+            super::origin::upgrade_brief(line, client_id, parent);
+        }
     }
     Ok(reply)
 }

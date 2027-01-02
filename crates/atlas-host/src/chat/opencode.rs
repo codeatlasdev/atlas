@@ -15,7 +15,7 @@ use super::driver::{
     tool_started,
 };
 use super::trust::Source;
-use crate::engine_events::FileOp;
+use crate::engine_events::{ChildKind, FileOp, ItemState, RunEvent, brief};
 
 /// The agent of a turn that may not do everything.
 const LIMITED: &str = "atlas-limited";
@@ -47,6 +47,9 @@ pub(crate) struct Opencode {
     held: Option<(String, String)>,
     failed: Option<String>,
     stopped: bool,
+    /// The commands moved to the background in this turn: their id and what they run.
+    #[serde(default)]
+    left: Vec<(String, String)>,
 }
 
 pub(crate) struct OpencodeAdapter;
@@ -158,6 +161,22 @@ impl Opencode {
         self.flush(false, out);
         let (id, tool, input) = (text(&part["id"]), text(&part["tool"]), &state["input"]);
         tool_started(out, id, tool, input, None);
+        if tool == "subagent" {
+            out.push_back(Out::Event(helper(id, input, state, failed)));
+        }
+        let ran = &state["metadata"]["metadata"];
+        if ran["status"] == "running"
+            && let Some(shell) = ran["shellID"].as_str()
+        {
+            let command = text(&input["command"]);
+            self.left.push((shell.into(), command.into()));
+            out.push_back(Out::Event(background(
+                shell,
+                command,
+                Some(id),
+                ItemState::Running,
+            )));
+        }
         let files = match input["filePath"].as_str() {
             Some(path) if !failed && matches!(tool, "edit" | "write") => vec![delta(
                 &self.cwd,
@@ -187,6 +206,50 @@ impl Opencode {
                 pictures: Vec::new(),
             },
         );
+    }
+}
+
+/// A `subagent` call is reported once it ended, with what it was given and what it said.
+fn helper(id: &str, input: &Value, state: &Value, failed: bool) -> RunEvent {
+    let said = state["output"].as_str().or(state["error"].as_str());
+    let said = said.map(|s| {
+        // `<subagent sessionID="…" state="…">` around its words.
+        s.strip_suffix("</subagent>")
+            .and_then(|s| s.strip_prefix("<subagent ")?.split_once(">"))
+            .map_or(s, |(_, words)| words)
+            .trim()
+            .to_string()
+    });
+    RunEvent::Child {
+        id: id.into(),
+        parent: None,
+        kind: ChildKind::Subagent,
+        name: input["agent"].as_str().unwrap_or("agent").into(),
+        title: input["description"].as_str().map(Into::into),
+        brief: input["prompt"].as_str().and_then(brief),
+        agent: Some("opencode".into()),
+        task: None,
+        state: if failed {
+            ItemState::Failed
+        } else {
+            ItemState::Done
+        },
+        result: said,
+    }
+}
+
+fn background(id: &str, command: &str, call: Option<&str>, state: ItemState) -> RunEvent {
+    RunEvent::Child {
+        id: id.into(),
+        parent: call.map(Into::into),
+        kind: ChildKind::Background,
+        name: command.into(),
+        title: None,
+        brief: None,
+        agent: None,
+        task: None,
+        state,
+        result: None,
     }
 }
 
@@ -299,6 +362,15 @@ impl Driver for Opencode {
             None => Outcome::Failed("opencode ended before the turn did".into()),
         };
         self.flush(outcome == Outcome::Done, out);
+        // Its server ends with the turn: how such a command ended is never said.
+        for (shell, command) in std::mem::take(&mut self.left) {
+            out.push_back(Out::Event(background(
+                &shell,
+                &command,
+                None,
+                ItemState::Unknown,
+            )));
+        }
         out.push_back(Out::Turn(outcome));
     }
 }

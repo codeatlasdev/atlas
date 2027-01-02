@@ -103,6 +103,18 @@ pub(super) fn stamp(prompt: &mut Value, shown: &Shown) {
     }
 }
 
+/// The prompt that started a helper, in a record written before `from`: the delegate record says whose words they are.
+pub(super) fn upgrade_brief(line: &mut Value, client_id: &str, parent: &From) {
+    let Some(prompt) = line.get_mut("prompt").and_then(Value::as_object_mut) else {
+        return;
+    };
+    if !prompt.contains_key("from")
+        && prompt.get("client_id").and_then(Value::as_str) == Some(client_id)
+    {
+        prompt.insert("from".into(), json!(parent));
+    }
+}
+
 /// A line of a record written before `from` existed. Only a message whose id hostd itself made from a piece of mail is
 /// read: a person's words are never taken for another agent's, whatever they say.
 pub(super) fn upgrade(line: &mut Value) {
@@ -123,7 +135,7 @@ pub(super) fn upgrade(line: &mut Value) {
     let Some(text) = prompt.get("text").and_then(Value::as_str) else {
         return;
     };
-    let Some((words, from)) = opened(text, &mail) else {
+    let Some((words, from)) = opened(text, Some(&mail)) else {
         return;
     };
     if let Some(from) = from {
@@ -133,11 +145,17 @@ pub(super) fn upgrade(line: &mut Value) {
 }
 
 /// [`crate::mail::envelope`] read back.
-fn opened(text: &str, mail: &str) -> Option<(String, Option<From>)> {
+pub(crate) fn opened(text: &str, mail: Option<&str>) -> Option<(String, Option<From>)> {
     let (head, body) = text.split_once('\n')?;
     if head == format!("Message from your {PERSON}, sent through Atlas.") {
-        let words = body.split_once("\nIf it needs an answer: atlas agent reply ");
-        return Some((words.map_or(body, |w| w.0).into(), None));
+        // The hint that ends it, in any wording hostd had: it names the command with this message's id.
+        let hinted = |start: &str| {
+            let (words, hint) = body.rsplit_once(start)?;
+            let reply = format!("atlas agent reply {} ", mail?);
+            hint.contains(&reply).then_some(words)
+        };
+        let words = hinted("\nIf it needs an answer: ").or_else(|| hinted("\nAnswer it with: "));
+        return Some((words.unwrap_or(body).into(), None));
     }
     let (answer, rest) = match head.strip_prefix("Message from agent ") {
         Some(rest) => (false, rest),
@@ -153,7 +171,7 @@ fn opened(text: &str, mail: &str) -> Option<(String, Option<From>)> {
     Some((
         words.join("\n"),
         Some(From {
-            mail: Some(mail.into()),
+            mail: mail.map(Into::into),
             reply_to: answer.then(String::new),
             ask,
             ..From::new(Role::Agent, name)
@@ -183,7 +201,7 @@ mod tests {
             expires_at: 0,
             state: crate::mail::State::Waiting,
             reason: None,
-            depth: 0,
+            not_before: 0,
             nudged: false,
             delivered_at: None,
             read_at: None,
@@ -211,6 +229,53 @@ mod tests {
             assert_eq!(prompt["from"]["ask"] == true, kind == Kind::Ask);
             assert_eq!(prompt["from"]["reply_to"].is_string(), reply_to.is_some());
         }
+    }
+
+    #[test]
+    fn the_persons_own_message_of_an_old_record_keeps_no_reply_hint() {
+        for kind in [Kind::Say, Kind::Ask] {
+            let mut m = mail("ship it", kind, None);
+            m.from = Party::person();
+            let mut line = json!({"prompt": {"client_id": "mail-ab12", "text": envelope(&m)}});
+            upgrade(&mut line);
+            assert_eq!(line["prompt"]["text"], "ship it", "{kind:?}");
+            assert!(line["prompt"]["from"].is_null());
+        }
+    }
+
+    // A record written by the hostd before this one names the command only.
+    #[test]
+    fn the_hint_an_older_hostd_wrote_is_read_too() {
+        let old = "Message from your person, sent through Atlas.\nship it\nIf it needs an answer: atlas agent reply ab12 \"<your answer>\"";
+        let mut line = json!({"prompt": {"client_id": "mail-ab12", "text": old}});
+        upgrade(&mut line);
+        assert_eq!(line["prompt"]["text"], "ship it");
+    }
+
+    // The crew chat showed the whole envelope as the person's words.
+    #[test]
+    fn a_crewmates_task_from_an_agent_says_who_wrote_it() {
+        let task: crate::crew::store::Task = serde_json::from_value(json!({
+            "id": "t1", "ts": 1, "source": "agent", "state": "queued",
+            "prompt": crate::mail::envelope_of("web/codex", "Which branch?"),
+        }))
+        .unwrap();
+        let shown = task.to_client();
+        assert_eq!(shown["prompt"], "Which branch?");
+        assert_eq!(shown["from"]["name"], "web/codex");
+        assert_eq!(shown["from"]["engine"], "codex");
+    }
+
+    #[test]
+    fn a_crewmates_task_the_person_typed_stays_theirs() {
+        let text = crate::mail::envelope_of("web/codex", "Which branch?");
+        let task: crate::crew::store::Task = serde_json::from_value(json!({
+            "id": "t1", "ts": 1, "source": "desktop", "state": "queued", "prompt": text,
+        }))
+        .unwrap();
+        let shown = task.to_client();
+        assert_eq!(shown["prompt"], text.as_str());
+        assert!(shown["from"].is_null());
     }
 
     #[test]

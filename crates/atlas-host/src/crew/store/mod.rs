@@ -1053,6 +1053,13 @@ impl Task {
             o.remove("command_id");
             o.remove("work_start");
         }
+        // Another agent's words, which the prompt holds wrapped for the engine. The source, which hostd wrote, proves it.
+        if matches!(self.source.as_str(), "agent" | "remote")
+            && let Some((words, Some(from))) = crate::chat::origin::opened(&self.prompt, None)
+        {
+            v["prompt"] = words.into();
+            v["from"] = serde_json::to_value(from).unwrap_or_default();
+        }
         // The end user the card is a question to, so a client draws it read-only (computed, never stored: it is gone with the card).
         if let Some(who) = self.end_user_card() {
             v["for_end_user"] = serde_json::to_value(who).unwrap_or_default();

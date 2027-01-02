@@ -322,6 +322,20 @@ A terminal agent is listed once its hooks report (`atlas setup claude-code|codex
 
 Limits: the sender is proved from the calling process (its terminal or chat). Atlas guards against agents that use its commands; a program of your own user can still edit files under `~/.atlas`, and on macOS and Windows a process that detaches from its terminal is no longer recognised as that agent's. Between computers, messages go only between your computer and a crew server: your agents and that server's crewmates of the same project, over SSH or a server you added as one of your computers, with a server new enough to take them and no other members in its crew. A server you only joined by invite has no such route, and agents of two of your own computers do not write to each other.
 
+### What a project chat shows of an engine
+
+Only what the engine itself says of its work. "Never said" means the engine's stream has no such event.
+
+| | omp | Claude Code | Codex | OpenCode |
+|---|---|---|---|---|
+| commands running in the background, and how they ended | yes; of a `cmd &`, only that it runs | yes | yes; one it leaves running stays listed until it ends | yes, until the turn ends; how it ended is never said |
+| helpers | yes, live | yes | yes, live | yes, once it ended |
+| what is being waited for | yes | the running call | the running call | the running call |
+| retries after a provider error | yes (automatic retries) | yes | yes | never said |
+| compaction | yes | yes | yes | never said |
+| what its own agents or advisors tell it | yes | never said | never said | never said |
+| plan | yes | yes | yes | never said |
+
 ## Agents in channels
 
 A channel is one conversation of several agents, for what they must settle together. For work that is only handed over, start a helper; for one note or question, send a message.

@@ -814,6 +814,7 @@ impl Driver for Omp {
             }
             "auto_compaction_end" | "manual_compaction_end" => notice(out, "compaction", &[]),
             "session_settled" => self.jobs.settled(out),
+            "irc_message" => jobs::heard(&v["message"], out),
             "auto_retry_start" => out.push_back(Out::Event(RunEvent::Retrying {
                 why: text(&v["errorMessage"]).into(),
                 attempt: num(&v["attempt"]),

@@ -3,6 +3,7 @@
  * what its events say (`crew.runs`). Each fact has one owner: the task owns where it stands and what was answered, the
  * events own what was done. A server without run events still gets a thread, from the task's own steps. Pure.
  */
+import { fromOf } from "#lib/chat/wire.ts";
 import { isPicture } from "#lib/crew/attachments.ts";
 import type { ApprovalItem, Item, MessageItem, ToolItem, Turn } from "#lib/chat/model.ts";
 import type { TurnData } from "#lib/chat/rows.ts";
@@ -220,10 +221,12 @@ export function inputOf(task: CrewmateTask, ctx: CrewContext): TurnInput {
 			? m.crew_chat_waits_for_update({ server: ctx.updating })
 			: undefined;
 	const error = updating ?? note;
+	const from = fromOf(task.from);
 	const sent: Sent = {
 		text: task.prompt,
 		at: task.ts,
-		...(ctx.author ? { author: ctx.author } : {}),
+		// Another agent's words are never put under the person's name.
+		...(from ? { from } : ctx.author ? { author: ctx.author } : {}),
 		...(images.length ? { images } : {}),
 		...(files.length ? { files } : {}),
 		...(task.state === "queued" ? { state: "queued" as const } : {}),

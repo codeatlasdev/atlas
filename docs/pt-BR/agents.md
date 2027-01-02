@@ -325,6 +325,20 @@ Um agente de terminal entra na lista quando os hooks dele informam o estado (`at
 
 Limites: quem envia é provado pelo processo que chama (o terminal ou o chat dele). O Atlas protege contra agentes que usam os comandos dele; um programa do seu próprio usuário ainda pode editar arquivos em `~/.atlas`, e no macOS e no Windows um processo que se separa do terminal deixa de ser reconhecido como daquele agente. Entre computadores, as mensagens só vão entre o seu computador e um servidor de crew: os seus agentes e os crewmates desse servidor no mesmo projeto, por SSH ou por um servidor adicionado como um dos seus computadores, com um servidor novo o bastante para recebê-las e sem outros membros no crew. Um servidor em que você só entrou por convite não tem esse caminho, e agentes de dois computadores seus não escrevem um para o outro.
 
+### O que um chat de projeto mostra de uma engine
+
+Só o que a própria engine diz do trabalho dela. "Nunca é dito" significa que o fluxo dela não tem esse evento.
+
+| | omp | Claude Code | Codex | OpenCode |
+|---|---|---|---|---|
+| comandos rodando em segundo plano, e como terminaram | sim; de um `cmd &`, só que roda | sim | sim; o que fica rodando continua listado até terminar | sim, até o turno acabar; como terminou nunca é dito |
+| ajudantes | sim, ao vivo | sim | sim, ao vivo | sim, depois que terminam |
+| o que está sendo esperado | sim | a chamada em andamento | a chamada em andamento | a chamada em andamento |
+| novas tentativas após erro do provedor | sim (as automáticas) | sim | sim | nunca é dito |
+| compactação | sim | sim | sim | nunca é dito |
+| o que os agentes ou consultores dela dizem a ela | sim | nunca é dito | nunca é dito | nunca é dito |
+| plano | sim | sim | sim | nunca é dito |
+
 ## Agentes em canais
 
 Um canal é uma conversa de vários agentes, para o que eles precisam resolver juntos. Para trabalho que só é entregue, inicie um ajudante; para um aviso ou uma pergunta, envie uma mensagem.

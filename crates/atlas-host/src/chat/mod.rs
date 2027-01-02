@@ -61,6 +61,8 @@ mod tests_acp;
 #[cfg(all(test, unix))]
 mod tests_aside;
 #[cfg(all(test, unix))]
+mod tests_events;
+#[cfg(all(test, unix))]
 mod tests_faults;
 #[cfg(all(test, unix))]
 mod tests_helpers;

@@ -1,0 +1,2 @@
+{"method":"item/started","params":{"item":{"type":"contextCompaction","id":"[redacted]","startedAtMs":1798880309382,"completedAtMs":null},"threadId":"[redacted]","turnId":"[redacted]","startedAtMs":1798880309382}}
+{"method":"item/completed","params":{"item":{"type":"contextCompaction","id":"[redacted]","startedAtMs":1798880309382,"completedAtMs":1798880309411},"threadId":"[redacted]","turnId":"[redacted]","contentTokenCount":null,"completedAtMs":1798880309411}}

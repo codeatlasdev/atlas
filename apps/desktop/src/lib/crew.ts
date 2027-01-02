@@ -539,6 +539,8 @@ export interface CrewmateTask {
 	ts: number;
 	source: TaskSource;
 	prompt: string;
+	/** Another agent wrote it: `prompt` is then only its words. */
+	from?: unknown;
 	state: TaskState;
 	pane?: string;
 	/** Crewmate's markdown reply (replaces plain `result` for engine crewmates). */

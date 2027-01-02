@@ -195,8 +195,8 @@ export abstract class ConversationThread {
 			if (by) line.turn = by.id;
 		}
 		if (line.event.type === "child" && typeof o.chat === "string") line.event.chat = o.chat;
-		// The end of a background job stands where it started, whichever turn runs now.
-		if (line.event.type === "child" && line.event.kind === "background") {
+		// The end of a job or a helper stands where it started, whichever turn runs now.
+		if (line.event.type === "child") {
 			const { id } = line.event;
 			const by = this.thread.turns.find((t) => t.items.some((i) => i.kind === "child" && i.id === id));
 			if (by) line.turn = by.id;

@@ -1,0 +1,3 @@
+{"type":"tool_execution_start","toolCallId":"toolu_0","toolName":"bash","args":{"command":"sleep 5 &\necho started"}}
+{"type":"tool_execution_end","toolCallId":"toolu_0","toolName":"bash","result":{"content":[{"type":"text","text":"started\n\n\nStill running:\n- `proc://sleep-2` — sleep 5 (pid 47257); no deadline; output: `proc://sleep-2/streams`\nWon't hold your final answer open."}],"details":{"wallTimeNoticeEmitted":false,"backgroundJobs":[{"id":"sleep-2","token":0,"pid":47257,"label":"sleep 5","observeOnly":true,"streams":true}],"timeoutSeconds":300,"wallTimeMs":257.0546250000002,"access":"execute"}},"isError":false}
+{"type":"session_settled"}

@@ -1,0 +1,7 @@
+{"type":"command_lifecycle","command_uuid":"[redacted]","state":"queued","uuid":"[redacted]","session_id":"[redacted]","written_at":"2027-01-02T09:41:31.914Z"}
+{"type":"command_lifecycle","command_uuid":"[redacted]","state":"started","uuid":"[redacted]","session_id":"[redacted]","written_at":"2027-01-02T09:41:31.917Z"}
+{"type":"system","subtype":"status","status":"requesting","session_id":"[redacted]","uuid":"[redacted]","user_message_uuids":["[redacted]"],"written_at":"2027-01-02T09:41:31.992Z"}
+{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":1167,"error_status":529,"error":"overloaded","session_id":"[redacted]","uuid":"[redacted]","written_at":"2027-01-02T09:41:32.299Z"}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"go"}]},"session_id":"[redacted]","parent_tool_use_id":null,"uuid":"[redacted]","timestamp":"2027-01-02T09:41:31.966Z","isReplay":true}
+{"type":"assistant","message":{"id":"msg_fake","type":"message","role":"assistant","model":"claude-opus-5-6","content":[{"type":"text","text":"done after retry"}],"stop_reason":null},"parent_tool_use_id":null,"session_id":"[redacted]","uuid":"[redacted]","timestamp":"2027-01-02T09:41:33.472Z","user_message_uuid":"[redacted]","user_message_uuids":["[redacted]"]}
+{"type":"command_lifecycle","command_uuid":"[redacted]","state":"completed","uuid":"[redacted]","session_id":"[redacted]","written_at":"2027-01-02T09:41:33.482Z"}

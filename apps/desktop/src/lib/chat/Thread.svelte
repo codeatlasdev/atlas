@@ -9,6 +9,7 @@
 	import { untrack } from "svelte";
 	import { SvelteSet } from "svelte/reactivity";
 	import { m } from "#lib/i18n/m.ts";
+	import AgentMessage from "./AgentMessage.svelte";
 	import AnswerRow from "./AnswerRow.svelte";
 	import { answerKeys, createKept } from "./answers.ts";
 	import ApprovalCard from "./ApprovalCard.svelte";
@@ -225,6 +226,15 @@
 		/>
 	{:else if b.kind === "notice" && b.item.code === "command_output"}
 		<CommandOutput text={b.item.params.text ?? ""} />
+	{:else if b.kind === "notice" && b.item.code === "heard"}
+		<!-- omp's own agents, which no mail knows. -->
+		<AgentMessage
+			from={{ kind: "agent", name: b.item.params.from ?? "", engine: "omp" }}
+			text={b.item.params.message ?? ""}
+			at={b.item.at}
+			open={open.has(key)}
+			ontoggle={() => toggle(key)}
+		/>
 	{:else if b.kind === "notice" && b.item.code === "advisor"}
 		{@const level = b.item.params.severity}
 		<aside class="advice" data-severity={level}>

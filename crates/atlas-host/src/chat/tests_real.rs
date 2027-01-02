@@ -705,3 +705,98 @@ async fn nothing_a_folder_carries_runs_before_the_person_trusts_it() {
     );
     call(&rig.hub, "chat_close", json!({"conversation": chat})).await;
 }
+
+/// Writes what the real engines say of background commands, helpers, waits and failed calls to `ATLAS_RECORD`: the
+/// recordings under `testdata/` are cut from it.
+#[tokio::test(flavor = "multi_thread")]
+async fn record() {
+    let Some(out) = std::env::var_os("ATLAS_RECORD").map(PathBuf::from) else {
+        return;
+    };
+    let only = std::env::var("ATLAS_RECORD_ONLY").unwrap_or_default();
+    let scripts: Value =
+        serde_json::from_slice(&std::fs::read(out.join("scripts.json")).unwrap()).unwrap();
+    for script in scripts.as_array().unwrap() {
+        let name = script["name"].as_str().unwrap();
+        let agent: &'static str = match script["agent"].as_str().unwrap() {
+            "claude" => "claude",
+            "omp" => "omp",
+            "codex" => "codex",
+            _ => "opencode",
+        };
+        if !only.split(',').any(|o| name.contains(o)) || !real(agent) {
+            continue;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let rig = Real::within(dir, agent, &script["calls"]);
+        for (file, body) in script["files"].as_object().into_iter().flatten() {
+            let file = home.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            // After the rig's own settings, which say where the model is.
+            let mut all = if file.ends_with("config.yml") {
+                String::new()
+            } else {
+                std::fs::read_to_string(&file).unwrap_or_default()
+            };
+            all.push_str(body.as_str().unwrap());
+            std::fs::write(file, all).unwrap();
+        }
+        let hub = rig.hub.clone();
+        let chat = rig.open().await;
+        if let Some(model) = script["model"].as_str() {
+            call(
+                &hub,
+                "chat_options",
+                json!({"conversation": chat, "model": model}),
+            )
+            .await;
+        }
+        let mut answered = std::collections::HashSet::new();
+        for (n, text) in script["send"].as_array().unwrap().iter().enumerate() {
+            let send = json!({"conversation": chat, "client_id": format!("m{n}"), "text": text});
+            call(&hub, "chat_send", send).await;
+            for _ in 0..900 {
+                let v = call(&hub, "chat_since", json!({"conversation": chat})).await;
+                let thread = v["events"].as_array().unwrap();
+                for ask in thread.iter().filter_map(|l| l.get("ask")) {
+                    if answered.insert(ask["id"].clone()) {
+                        let allow = json!({"conversation": chat, "ask": ask["id"], "answer": {"allow": true}});
+                        call(&hub, "chat_answer", allow).await;
+                    }
+                }
+                let ended = thread.iter().filter(|l| {
+                    ["done", "failed"].contains(&l["event"]["phase"].as_str().unwrap_or_default())
+                });
+                if ended.count() > n {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(script["linger"].as_u64().unwrap_or(2))).await;
+        let frames = call(&hub, "chat_debug", json!({"conversation": chat})).await;
+        let thread = call(&hub, "chat_since", json!({"conversation": chat})).await;
+        std::fs::write(
+            out.join(format!("{name}.frames")),
+            frames["frames"].as_str().unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            out.join(format!("{name}.thread")),
+            thread["events"].to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            out.join(format!("{name}.requests")),
+            json!(rig.requests()).to_string(),
+        )
+        .unwrap();
+        call(
+            &hub,
+            "chat_close",
+            json!({"conversation": chat, "delete": true}),
+        )
+        .await;
+    }
+}

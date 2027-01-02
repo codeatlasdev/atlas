@@ -66,6 +66,9 @@ pub(crate) struct Codex {
     /// The helpers codex said it has, by their thread: what of theirs is shown under them.
     #[serde(default)]
     helpers: HashMap<String, Helper>,
+    /// The commands with a terminal of their own that have not ended, by item: what they run. One can outlive its turn.
+    #[serde(default)]
+    terminals: BTreeMap<String, String>,
     /// A prober: no thread is started, which would start the person's MCP servers.
     #[serde(skip)]
     asking: bool,
@@ -602,9 +605,13 @@ impl Codex {
                 return;
             }
             "imageView" => ("view_image".into(), json!({"path": item["path"]})),
-            "contextCompaction" => return notice(out, "compaction", &[]),
+            "contextCompaction" => return notice(out, "compaction", &[("state", "start")]),
             _ => return,
         };
+        if parent.is_none() && item["processId"].is_string() {
+            let command = text(&item["command"]).to_string();
+            self.terminals.insert(id.into(), command);
+        }
         tool_started(out, id, &tool, &input, parent);
         self.calls.insert(id.into(), (tool, input, Instant::now()));
     }
@@ -613,6 +620,7 @@ impl Codex {
         let id = text(&item["id"]);
         match text(&item["type"]) {
             "collabAgentToolCall" | "subAgentActivity" => self.collab(item, out),
+            "contextCompaction" => notice(out, "compaction", &[]),
             "agentMessage" => {
                 self.flush(false, out);
                 let body = text(&item["text"]).to_string();
@@ -630,7 +638,19 @@ impl Codex {
                     .map(|at| at.elapsed().as_millis() as u64),
             })),
             _ => {
+                let left = self.terminals.remove(id);
                 let Some((tool, input, at)) = self.calls.remove(id) else {
+                    // Its turn is over: only its row in the background is left to end.
+                    if let Some(command) = left {
+                        let failed = item["status"] != "completed"
+                            || item["exitCode"].as_i64().unwrap_or(0) != 0;
+                        let state = if failed {
+                            ItemState::Failed
+                        } else {
+                            ItemState::Done
+                        };
+                        background(out, id, &command, None, state);
+                    }
                     return;
                 };
                 let viewed = item["type"] == "imageView";
@@ -707,6 +727,11 @@ impl Codex {
         let status = text(&turn["status"]);
         self.flush(status == "completed", out);
         self.turn = None;
+        for (id, command) in &self.terminals {
+            if self.calls.contains_key(id) {
+                background(out, id, command, Some(id), ItemState::Running);
+            }
+        }
         self.calls.clear();
         if let Some(resets_at) = self.reset_of(&turn["error"]) {
             out.push_back(Out::Event(RunEvent::Retrying {
@@ -723,6 +748,21 @@ impl Codex {
             _ => Outcome::Failed(text(&turn["error"]["message"]).into()),
         }));
     }
+}
+
+fn background(out: &mut Outs, id: &str, command: &str, call: Option<&str>, state: ItemState) {
+    out.push_back(Out::Event(RunEvent::Child {
+        id: format!("terminal:{id}"),
+        parent: call.map(Into::into),
+        kind: ChildKind::Background,
+        name: command.into(),
+        title: None,
+        brief: None,
+        agent: None,
+        task: None,
+        state,
+        result: None,
+    }));
 }
 
 fn plan(steps: &Value) -> Vec<PlanItem> {
@@ -803,13 +843,23 @@ impl Driver for Codex {
             }
             "account/rateLimits/updated" => self.rate_limits(&p["rateLimits"]),
             "turn/completed" => self.turn_completed(&p["turn"], out),
-            "error" if p["willRetry"] == true => out.push_back(Out::Event(RunEvent::Retrying {
-                why: text(&p["error"]["message"]).into(),
-                attempt: 0,
-                max: 0,
-                delay_ms: 0,
-                resets_at: self.reset_of(&p["error"]),
-            })),
+            "error" if p["willRetry"] == true => {
+                let why = text(&p["error"]["message"]);
+                // codex says which attempt only in words: `Reconnecting... 1/5`.
+                let (attempt, max) = why
+                    .rsplit(' ')
+                    .next()
+                    .and_then(|n| n.split_once('/'))
+                    .and_then(|(a, m)| Some((a.parse().ok()?, m.parse().ok()?)))
+                    .unwrap_or_default();
+                out.push_back(Out::Event(RunEvent::Retrying {
+                    why: why.into(),
+                    attempt,
+                    max,
+                    delay_ms: 0,
+                    resets_at: self.reset_of(&p["error"]),
+                }));
+            }
             "serverRequest/resolved" => {
                 out.push_back(Out::AskGone(p["requestId"].to_string()));
             }

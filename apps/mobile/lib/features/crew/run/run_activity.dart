@@ -338,6 +338,11 @@ class _RunBlocksState extends State<RunBlocks> {
         final from = notice.params['from'];
         final text = notice.params['text'] ?? '';
         return from == null ? UserBubble(text) : AgentWords(from, text);
+      case NoticeBlock(:final notice) when notice.code == 'heard':
+        return AgentWords(
+          notice.params['from'] ?? '',
+          notice.params['message'] ?? '',
+        );
       case NoticeBlock(:final notice) when notice.code == 'advisor':
         return AdvisorCard(
           AdvisorItem(

@@ -43,7 +43,7 @@ pub enum MachineCommands {
     #[command(flatten)]
     Computers(super::computers::ComputerCommands),
     /// What the terminal host keeps running: every terminal and chat engine with its project, state, memory,
-    /// processor and age. End one with `atlas term kill <id>` or `atlas chat stop <conversation>`
+    /// processor and age. End one with `atlas term kill <id>` or `atlas chat stop <conversation> --end`
     Sessions {
         #[arg(long)]
         json: bool,

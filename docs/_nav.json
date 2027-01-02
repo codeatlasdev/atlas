@@ -1,7 +1,7 @@
 [
   {
     "title": "Start here",
-    "items": ["introduction", "parallel-agents", "worktree-environments", "getting-started", "installation", "quickstart", "concepts"]
+    "items": ["introduction", "parallel-agents", "worktree-environments", "getting-started", "installation", "atlas-yaml", "local-urls", "quickstart", "concepts"]
   },
   {
     "title": "Guides",

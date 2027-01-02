@@ -2,7 +2,7 @@
 title: "Conceitos"
 description: "Projetos, spaces, worktrees, serviços, ações, runners e hostd, em uma página."
 source: concepts.md
-source_sha: "112df9555a59454b0ee79261e910398f5db6a6bf"
+source_sha: "6d7a5c5c33d0ebb719fa50a3e105275aafd13166"
 translation: machine
 ---
 
@@ -15,6 +15,8 @@ Um diretório com um `atlas.yaml`. O arquivo lista os serviços que rodam e tudo
 ## Serviço
 
 Uma coisa que a stack roda. Um serviço com `command` é iniciado pelo Atlas (`sh -c`, em uma sessão própria, com stdin em `/dev/null`). Um serviço sem `command` é **gerenciado por fora** (em geral, um container docker do seu arquivo compose): o Atlas nunca o inicia e só observa a `port` dele.
+
+Cada serviço tem um nome para abrir, `<service>.<project>.localhost`, então ninguém precisa saber a porta dele ([URLs locais](local-urls.md)).
 
 Um serviço está sempre em um destes estados:
 

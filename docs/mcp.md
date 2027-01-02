@@ -1,6 +1,6 @@
 ---
 title: "MCP"
-description: "The atlas MCP server: tools, resources, prompts and client setup."
+description: "The MCP tools an agent calls: start the stack, read status and logs, restart a service, wait until ready. Client setup and permissions."
 ---
 
 # MCP server for AI agents
@@ -124,6 +124,7 @@ All tools return text. Failures set `isError: true` with a message the agent can
 | [`atlas_chat_queue`](#atlas_chat_) | `conversation`, `op?`, `client_id?`, `text?`, `place?` | no (needs `atlas hostd`) |
 | [`atlas_chat_stop`](#atlas_chat_) | `conversation`, `dry_run?` | no (needs `atlas hostd`) |
 | [`atlas_agents`](#atlas_agent_) | none | no (needs `atlas hostd`) |
+| [`atlas_agent_start`](#atlas_agent_) | `task`, `engine?`, `role?`, `name?`, `model?`, `effort?`, `worktree?`, `client_id?` | no (needs `atlas hostd`) |
 | [`atlas_agent_send`](#atlas_agent_) | `to`, `text`, `client_id?` | no (needs `atlas hostd`) |
 | [`atlas_agent_ask`](#atlas_agent_) | `to`, `text`, `wait_seconds?`, `client_id?` | no (needs `atlas hostd`) |
 | [`atlas_agent_reply`](#atlas_agent_) | `id`, `text` | no (needs `atlas hostd`) |

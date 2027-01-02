@@ -1,7 +1,7 @@
 ---
 title: "Estados do chat da equipe"
 source: crew-chat-states.md
-source_sha: "c29d88d111470c958b449a9f359f11ae9ac4fc2d"
+source_sha: "10b0a45f3c0365de87e7a3bfa9ca43cce2ea4cd1"
 translation: machine
 ---
 

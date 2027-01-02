@@ -2,7 +2,7 @@
 title: "Quickstart"
 description: "Do zero aos serviços do projeto rodando em cinco minutos."
 source: quickstart.md
-source_sha: "bf8ec2b338980490c52be936c0d432a813ead67d"
+source_sha: "8683126bd6b4a9b8f5495cc263e246b8d9fd7d70"
 translation: machine
 ---
 
@@ -21,23 +21,24 @@ atlas init
 O Atlas detecta o tipo do projeto e escreve um `atlas.yaml` mínimo. Ele nunca sobrescreve um arquivo existente. Edite o arquivo para descrever o que você roda:
 
 ```yaml
-# yaml-language-server: $schema=.atlas.schema.json
+# yaml-language-server: $schema=https://atlas.codeatlas.com.br/schema/atlas.json
 name: myapp
 
 services:
   database:             # sem command: gerenciado por fora (docker), só a porta é observada
-    port: 5432
+    port: 54321
 
   api:
     command: bun run dev:api
-    port: 3000
-    health: http://localhost:3000/health
+    port: auto          # uma porta livre para esta cópia do projeto, passada em PORT
+    health: http://localhost:${self.port}/health
     depends_on: [database]
-    open_key: a         # aperte `a` no dashboard para abrir http://localhost:3000
+    open_key: a         # aperte `a` no dashboard para abrir http://api.myapp.localhost:7980
 
   web:
     command: bun run dev:web
-    port: 3001
+    port: auto
+    env: { API_URL: "${api.url}" }
     depends_on: [api]
     open_key: w
 
@@ -45,11 +46,10 @@ infra:
   compose_file: docker-compose.yml   # `docker compose up -d` roda antes dos serviços da aplicação
 ```
 
-Valide o arquivo e ative o autocompletar no editor:
+Os números de porta são trabalho do Atlas, e cada serviço tem um nome: veja [URLs locais](local-urls.md). Confira o arquivo:
 
 ```bash
 atlas config check                       # imprime OK, ou todos os erros de uma vez
-atlas config schema > .atlas.schema.json
 ```
 
 Os erros de digitação aparecem antes de qualquer coisa iniciar: `services.web.helth: unknown field (did you mean 'health'?)`.

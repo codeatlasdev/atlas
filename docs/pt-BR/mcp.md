@@ -1,8 +1,8 @@
 ---
 title: "MCP"
-description: "O servidor MCP do Atlas: ferramentas, recursos, prompts e configuração do cliente."
+description: "As ferramentas MCP que um agente chama: subir a stack, ler status e logs, reiniciar um serviço, esperar ficar pronto. Configuração do cliente e permissões."
 source: mcp.md
-source_sha: "35f264398dce715c05193889f8fc1be8febea3e7"
+source_sha: "7ffce178b3b7904061ef8ee92c74cb72dbb52527"
 translation: machine
 ---
 
@@ -127,6 +127,7 @@ Todas as ferramentas retornam texto. Falhas definem `isError: true` com uma mens
 | [`atlas_chat_queue`](#atlas_chat_) | `conversation`, `op?`, `client_id?`, `text?`, `place?` | não (precisa do `atlas hostd`) |
 | [`atlas_chat_stop`](#atlas_chat_) | `conversation`, `dry_run?` | não (precisa do `atlas hostd`) |
 | [`atlas_agents`](#atlas_agent_) | nenhum | não (precisa do `atlas hostd`) |
+| [`atlas_agent_start`](#atlas_agent_) | `task`, `engine?`, `role?`, `name?`, `model?`, `effort?`, `worktree?`, `client_id?` | não (precisa do `atlas hostd`) |
 | [`atlas_agent_send`](#atlas_agent_) | `to`, `text`, `client_id?` | não (precisa do `atlas hostd`) |
 | [`atlas_agent_ask`](#atlas_agent_) | `to`, `text`, `wait_seconds?`, `client_id?` | não (precisa do `atlas hostd`) |
 | [`atlas_agent_reply`](#atlas_agent_) | `id`, `text` | não (precisa do `atlas hostd`) |

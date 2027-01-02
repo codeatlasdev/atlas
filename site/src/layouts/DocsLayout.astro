@@ -56,6 +56,7 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
 ---
 <Base ground="paper" title={m.docs_page_title({ title }, { locale: bodyLocale })} description={pageDescription} alternates={alternates} canonicalPath={canonicalPath} jsonLd={jsonLd} ogType="article">
 	<link slot="head" rel="alternate" type="text/markdown" href={markdownPath(slug, locale)} title={title} />
+	<Fragment slot="head" set:html={`<!-- For AI agents: this page as markdown is ${markdownPath(slug, locale)}. The index of the docs is /llms.txt. -->`} />
 	<div class="docs wrap">
 		<!-- Phones: a sticky sub-bar opens the section drawer (replaces the always-open sidebar) -->
 		<div class="docbar" data-docbar>

@@ -8,7 +8,7 @@ const visitor = (v: Partial<Visitor>): Visitor => ({ query: null, cookie: null, 
 
 /** A request as Cloudflare hands it to a Pages Function: `cf.country` is the country of the client IP. */
 function req(path: string, headers: Record<string, string> = {}, country?: string): Request {
-	const r = new Request(`https://atlas.codeatlas.com.br${path}`, { headers: { "user-agent": CHROME, ...headers } });
+	const r = new Request(`https://atlas.codeatlas.com.br${path}`, { headers: { "user-agent": CHROME, accept: "text/html,application/xhtml+xml,*/*;q=0.8", ...headers } });
 	if (country) Object.defineProperty(r, "cf", { value: { country } });
 	return r;
 }
@@ -62,6 +62,10 @@ describe("localeRedirect", () => {
 		const bot = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
 		expect(localeRedirect(req("/", { "user-agent": bot, "accept-language": "pt-BR" }, "BR"))).toBeNull();
 		expect(localeRedirect(req("/", { "user-agent": "WhatsApp/2.23" }, "BR"))).toBeNull();
+	});
+	test("a program in Brazil (curl, an agent) gets the English address it asked for", () => {
+		for (const ua of ["curl/8.9.1", "ChatGPT-User/1.0"]) expect(localeRedirect(req("/docs/cli/", { "user-agent": ua, accept: "*/*" }, "BR"))).toBeNull();
+		expect(localeRedirect(req("/docs/cli/?lang=pt-BR", { "user-agent": "curl/8.9.1", accept: "*/*" }, "BR"))!.headers.get("location")).toBe("/pt-br/docs/cli/");
 	});
 	test("?lang=en stores the choice and drops the parameter from the URL", () => {
 		const r = localeRedirect(req("/download/?lang=en&a=b", {}, "BR"))!;

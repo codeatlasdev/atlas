@@ -2,7 +2,7 @@
 title: "Primeiros passos"
 description: "Instale o Atlas, peça algo a um agente e deixe o Atlas rodar o seu projeto."
 source: getting-started.md
-source_sha: "70638257d7f16b52759812875b3ea89a57bdbeb0"
+source_sha: "f1d8ff6ac89b89f32c3abf9261dcf5acc972cf1b"
 translation: machine
 ---
 
@@ -35,34 +35,35 @@ Na raiz do projeto:
 
 ```bash
 atlas init                              # cria o atlas.yaml
-atlas config schema > .atlas.schema.json   # autocompletar no editor
 ```
 
 ```yaml
-# yaml-language-server: $schema=.atlas.schema.json
+# yaml-language-server: $schema=https://atlas.codeatlas.com.br/schema/atlas.json
 name: myapp
 
 services:
-  database:
-    port: 5432            # sem command: gerenciado por fora (docker), só a porta é observada
+  database:             # sem command: gerenciado por fora (docker), só a porta é observada
+    port: 54321
 
   api:
     command: bun run dev:api
-    port: 3000
-    health: http://localhost:3000/health
+    port: auto          # uma porta livre para esta cópia do projeto
+    health: http://localhost:${self.port}/health
     depends_on: [database]
-    open_key: a
+    open_key: a         # abre http://api.myapp.localhost:7980
 
   web:
     command: bun run dev:web
-    port: 3001
+    port: auto
+    env: { API_URL: "${api.url}" }
     depends_on: [api]
+    open_key: w
 
 infra:
-  compose_file: docker-compose.yml
+  compose_file: docker-compose.yml   # sobe antes dos serviços
 ```
 
-O `atlas config check` valida o arquivo e mostra todos os erros de uma vez. Cada campo está documentado em [Configuração](configuration.md).
+O `atlas config check` valida o arquivo e mostra todos os erros de uma vez. Passo a passo: [O atlas.yaml em dez minutos](atlas-yaml.md).
 
 ## 4. Rodar
 
@@ -76,7 +77,7 @@ Para deixar a stack rodando em segundo plano, use `atlas dev --detach`; depois, 
 
 ## Depois, uma por agente
 
-Crie uma git worktree e inicie um agente nela: com `port: auto` no lugar dos números fixos acima, ele roda a própria cópia da stack. Veja [Um ambiente por worktree](worktree-environments.md).
+Crie uma git worktree e inicie um agente nela: com `port: auto` ele roda a própria cópia da stack. Veja [Um ambiente por worktree](worktree-environments.md).
 
 ## Próximos passos
 

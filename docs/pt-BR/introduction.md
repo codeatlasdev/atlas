@@ -2,7 +2,7 @@
 title: "Introdução"
 description: "O que é o Atlas: um app para trabalhar com agentes de IA que escrevem código. Por onde começar."
 source: introduction.md
-source_sha: "076a90dcfb79234b45db6327e2f4b41395881f0f"
+source_sha: "373a45044976eb11d9b77c8cf2bd2dbd0a5cce2e"
 translation: machine
 ---
 
@@ -36,13 +36,14 @@ services:
     oneshot: true
   api:
     command: bun run dev:api
-    port: 3000
-    health: http://localhost:3000/health
+    port: auto
+    health: http://localhost:${self.port}/health
     depends_on: { migrate: completed_successfully }
     restart: on_failure
   web:
     command: bun run dev:web
-    port: 3001
+    port: auto
+    env: { API_URL: "${api.url}" }
     depends_on: { api: healthy }
 ```
 

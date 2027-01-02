@@ -56,6 +56,9 @@ export interface Visitor {
 	userAgent: string | null;
 }
 
+/** A browser opening a page names `text/html`. curl, and the agents that fetch with it, do not: they get the address they asked for. */
+const opensPage = (accept: string | null) => /text\/html/i.test(accept ?? "");
+
 export function preferredLocale(v: Visitor): SiteLocale {
 	const chosen = parseLocale(v.query) ?? parseLocale(cookieValue(v.cookie, LANG_COOKIE));
 	if (chosen) return chosen;
@@ -87,7 +90,7 @@ export function localeRedirect(request: Request): Response | null {
 		userAgent: request.headers.get("user-agent"),
 	};
 	const explicit = parseLocale(query);
-	if (!explicit && isCrawler(visitor.userAgent)) return null;
+	if (!explicit && (isCrawler(visitor.userAgent) || !opensPage(request.headers.get("accept")))) return null;
 	const locale = preferredLocale(visitor);
 	if (locale === "en" && !explicit) return null;
 	url.searchParams.delete("lang");

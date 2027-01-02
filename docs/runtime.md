@@ -1,6 +1,6 @@
 ---
 title: "Runtime"
-description: "Startup order, health, restarts, shutdown, orphan cleanup and the .logs files."
+description: "What happens when services start, fail, hang, restart and stop, and what each file in .logs/ holds."
 ---
 
 # Runtime behavior
@@ -247,6 +247,7 @@ A client that disconnects (clean or not) is dropped on the next write or one-sec
 |---|---|---|
 | `<service>.log` | every spawned service | `HH:MM:SS [stdout\|stderr] text`, ANSI stripped, one line per entry |
 | `<service>.prev.log` | rotation | the previous run's log (or the previous 50 MB segment) |
+| `proxy-<service>.log` | local proxy | one line per request it sent to the service (`HH:MM:SS [proxy] GET /orders 500 12ms`); one previous generation past 2 MB |
 | `.tui-status.json` | manager, every second | status snapshot (below). Written atomically (temp file + rename). |
 | `.tui-metrics.json` | manager, every 5 s | per-service memory series (last hour) and facts, for MCP `atlas_metrics` ([memory facts](#status-file-memory-facts)). Written atomically. |
 | `.tui.lock` | the running atlas | singleton `flock`, holds the PID |
@@ -272,8 +273,8 @@ A client that disconnects (clean or not) is dropped on the next write or one-sec
   "updated_at": 1767225660,
   "log_dir": ".logs",
   "services": {
-    "api": { "state": "running", "port": 3001, "health": "http://localhost:3001/health" },
-    "web": { "state": "starting", "port": 3002, "health": null }
+    "api": { "state": "running", "port": 20441, "health": "http://localhost:20441/health", "hostname": "api.shop.localhost", "url": "http://api.shop.localhost:7980" },
+    "web": { "state": "starting", "port": 20442, "health": null, "hostname": "shop.localhost", "url": "http://shop.localhost:7980" }
   },
   "tunnel": { "state": "running", "local_port": 54320, "remote": "localhost:5432", "ssh_host": "prod-db" }
 }

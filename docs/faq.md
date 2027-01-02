@@ -1,6 +1,6 @@
 ---
 title: "FAQ"
-description: "Short answers to the questions people ask first."
+description: "Price, privacy, platforms, supported agents, and how Atlas differs from Conductor, Paseo and docker compose."
 ---
 
 # FAQ
@@ -47,7 +47,7 @@ Yes. With `port: auto` each checkout gets ports of its own, however the worktree
 
 ## Which agents are supported?
 
-omp, Claude Code and Codex have one-command setup (`atlas setup <agent> --apply`). Any MCP client, such as Cursor, can use `atlas mcp` with a manual entry. See [Agent setup](agents.md) and [MCP](mcp.md).
+omp, Claude Code, Codex and OpenCode, with one command each (`atlas setup omp`, `claude-code`, `codex` or `opencode`, plus `--apply`). Any MCP client, such as Cursor, can use `atlas mcp` with a manual entry. See [Agent setup](agents.md) and [MCP](mcp.md).
 
 ## Why does `atlas dev` refuse to run when an agent starts it?
 

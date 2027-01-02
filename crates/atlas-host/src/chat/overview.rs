@@ -35,6 +35,15 @@ pub(super) enum Status {
 }
 
 impl Status {
+    /// As a list says it.
+    pub(super) fn word(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Working => "working",
+            Self::Question | Self::Approval => "waiting",
+        }
+    }
+
     fn state(self) -> State {
         match self {
             Self::Idle => State::Idle,

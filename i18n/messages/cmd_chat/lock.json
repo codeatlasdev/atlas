@@ -10,6 +10,7 @@
     "cmd_chat_commands_prompts": "cb68ce60fdd1",
     "cmd_chat_commands_skills": "9ef553603568",
     "cmd_chat_deleted": "710a0266e961",
+    "cmd_chat_ended": "ed1169a3ea44",
     "cmd_chat_err_agent_refused": "f0fe0353fc50",
     "cmd_chat_err_aside_failed": "4f56ca654eb5",
     "cmd_chat_err_ask_gone": "ea5d04fb5b9b",

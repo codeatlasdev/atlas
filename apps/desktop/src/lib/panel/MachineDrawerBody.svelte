@@ -8,6 +8,7 @@
 	import DrawerRow from "./DrawerRow.svelte";
 	import DrawerShell from "./DrawerShell.svelte";
 	import PressureSection from "./PressureSection.svelte";
+	import RunningSection from "./RunningSection.svelte";
 	import { formatNumber } from "#lib/i18n/fmt.ts";
 	import { describe, human } from "./heavy.ts";
 	import { bytes, cacheView, hygieneView, runTrend } from "./machine.ts";
@@ -67,6 +68,7 @@
 	{:else}
 		<div class="body">
 			<PressureSection />
+			<RunningSection />
 
 			{#if r}
 				<dl class="small">

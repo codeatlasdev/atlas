@@ -19,6 +19,7 @@ import {
 import { clampRatio, leaves, splitAt, splitLeaf } from "#lib/stores/layout.ts";
 import { rightNeighbor } from "#lib/stores/preview.ts";
 import { dropIfEmpty, homeOf, rehome, sweepWindow, unplace, windowTabs } from "#lib/stores/windows.ts";
+import { docks } from "#lib/stores/docks.svelte.ts";
 import { ptyRequest } from "#lib/stores/ptySpawn.ts";
 import { WorkspacePersist } from "#lib/stores/workspacePersist.svelte.ts";
 import { tabTitle } from "#lib/title.ts";
@@ -29,7 +30,6 @@ import {
 	type Layout,
 	type Tab,
 	type TabGroup,
-	type TabKind,
 	type Worktree,
 	type Page,
 } from "#lib/stores/workspaceTypes.ts";
@@ -229,7 +229,9 @@ class Workspace {
 
 	removeWorktree(id: string) {
 		// A watched pty is a crewmate's: it keeps running when the worktree goes.
-		const gone = this.tabsOf(id);
+		// With them, the terminals of it that were kept running without a tab.
+		const gone = [...this.tabsOf(id), ...this.doc.detached.filter((t) => t.worktreeId === id)];
+		this.doc.detached = this.doc.detached.filter((t) => t.worktreeId !== id);
 		const home = this.home(id);
 		const ptys = gone.flatMap((t) => (t.pty && !t.watch ? [t.pty] : []));
 		for (const pty of ptys) void host.ptyKill(pty).catch(() => {});
@@ -325,14 +327,15 @@ class Workspace {
 
 	/**
 	 * The group with focus, `undefined` for a project with no layout yet. A read: it creates nothing, so it is safe
-	 * inside `$derived` and templates. To put something in it, use `openGroup`.
+	 * inside `$derived` and templates. To put something in it, use `openGroup`. A hidden bottom dock never has the focus:
+	 * what has it is on screen, also in a document saved with the focus left behind there.
 	 */
 	focusedGroup(worktreeId: string): TabGroup | undefined {
 		const home = this.home(worktreeId);
 		const l = this.doc.layouts[home];
 		if (!l) return undefined;
 		const id = this.doc.focusedGroup[home];
-		if (id && id === this.doc.bottomGroup[home] && this.group(id)) return this.group(id);
+		if (id && id === this.doc.bottomGroup[home] && docks.bottom && this.group(id)) return this.group(id);
 		return this.group(leaves(l).includes(id) ? id : leaves(l)[0]);
 	}
 
@@ -406,6 +409,11 @@ class Workspace {
 		const t = this.tab(tabId);
 		const g = this.group(t?.groupId);
 		if (!t || !g) return;
+		// Chosen from a list, a switcher or a history: a tab of the bottom dock is shown with the dock.
+		if (this.doc.bottomGroup[g.worktreeId] === g.id) {
+			docks.bottom = true;
+			docks.zoomed = false;
+		}
 		g.activeTab = t.id;
 		this.focusGroup(g.id);
 		const w = this.worktree(t.worktreeId);
@@ -608,38 +616,9 @@ class Workspace {
 		this.doc.groups.push({ ...group, order: [], activeTab: null });
 	}
 
-	/** What {@link reopenClosed} would bring back, newest last. */
+	/** What `reopenClosed` (`closedTabs.svelte.ts`) would bring back, newest last. */
 	closedIn(worktreeId: string): ClosedTab[] {
 		return this.doc.closed[this.home(worktreeId)] ?? [];
-	}
-
-	/** Reopen the most recently closed tab of the project, in the copy it ran in. Terminals restart in their cwd. */
-	async reopenClosed(worktreeId: string): Promise<Tab | undefined> {
-		const stack = this.closedIn(worktreeId);
-		const c = stack[stack.length - 1];
-		if (!c) return;
-		const home = this.home(worktreeId);
-		this.doc.closed[home] = stack.slice(0, -1);
-		const at = this.worktree(c.worktreeId) ? c.worktreeId! : home;
-		const groupId = this.openGroup(worktreeId).id;
-		let t: Tab | undefined;
-		if (c.kind === "terminal") {
-			const { argv, env, label, agent, cwd } = c;
-			t = await this.newTerminal(at, { argv, env, label, agent, groupId, cwd });
-		} else {
-			const { index: _index, worktreeId: _at, ...rest } = c;
-			t = this.openTab(at, { ...rest, kind: rest.kind as TabKind }, groupId);
-		}
-		const g = this.group(groupId);
-		if (t && g && c.index >= 0) {
-			const at = Math.max(
-				firstMovable(g.order, (id) => this.tab(id)),
-				Math.min(c.index, g.order.length - 1),
-			);
-			g.order = g.order.filter((x) => x !== t.id);
-			g.order.splice(at, 0, t.id);
-		}
-		return t;
 	}
 
 	/** ⌘N in the focused group: 1…8 by position, 9 = last. */

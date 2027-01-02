@@ -9,6 +9,7 @@
 	"cmd_chat_commands_prompts": "MCP prompts",
 	"cmd_chat_commands_skills": "Skills",
 	"cmd_chat_deleted": "Chat deleted.",
+	"cmd_chat_ended": "The engine ended; the chat stays.",
 	"cmd_chat_err_agent_refused": "Only a person can do this. It is refused inside an agent's session.",
 	"cmd_chat_err_aside_failed": "No answer came: {why}",
 	"cmd_chat_err_ask_gone": "That request no longer waits.",

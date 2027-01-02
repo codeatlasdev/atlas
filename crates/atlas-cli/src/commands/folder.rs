@@ -1,7 +1,7 @@
 //! `atlas folder`: the folders a person keeps a project's chats and crewmates in, over hostd's `project_folder_*`
 //! commands. `--json` is one document with `ok`, and on a refusal `code` and `message`. Exit 0 done, 1 refused.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use atlas_core::progress::Coded;
@@ -55,6 +55,16 @@ pub enum FolderCommand {
         /// The folder's name or id; left out, it goes back to the list
         #[arg(long)]
         to: Option<String>,
+    },
+    /// Pin a chat or a crewmate of the project: it is shown first, also while closed
+    Pin {
+        /// chat:<conversation> or crewmate:<server>/<id>
+        item: String,
+    },
+    /// Take a pin away
+    Unpin {
+        /// chat:<conversation> or crewmate:<server>/<id>
+        item: String,
     },
     /// Delete a folder; what is in it goes back to the list
     #[command(alias = "rm")]
@@ -161,13 +171,20 @@ impl FolderArgs {
         };
         let (mut reply, done) = match self.command {
             FolderCommand::List => {
-                let folders = list().await?;
+                let v = host
+                    .call("project_folder_list", json!({"project": project}))
+                    .await?;
                 if !self.json {
-                    print_list(&folders);
+                    print_list(
+                        v["folders"].as_array().map_or(&[][..], Vec::as_slice),
+                        v["pins"].as_array().map_or(&[][..], Vec::as_slice),
+                    );
                     return Ok(());
                 }
-                (json!({ "folders": folders }), String::new())
+                (v, String::new())
             }
+            FolderCommand::Pin { item } => set_pin(&host, &project, &item, true).await?,
+            FolderCommand::Unpin { item } => set_pin(&host, &project, &item, false).await?,
             FolderCommand::Create { name, color, icon } => {
                 let v = host
                     .call(
@@ -228,12 +245,34 @@ impl FolderArgs {
     }
 }
 
+/// The reply and what it says of a pin made or taken away.
+async fn set_pin(
+    host: &HostClient,
+    project: &Path,
+    item: &str,
+    pinned: bool,
+) -> Result<(Value, String)> {
+    let args = json!({"project": project, "item": item, "pinned": pinned});
+    let reply = host.call("project_folder_pin", args).await?;
+    let words = match pinned {
+        true => t!("cmd_folder_pinned", item = item),
+        false => t!("cmd_folder_unpinned", item = item),
+    };
+    Ok((reply, words))
+}
+
 fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
 }
 
-fn print_list(folders: &[Value]) {
-    if folders.is_empty() {
+fn print_list(folders: &[Value], pins: &[Value]) {
+    if !pins.is_empty() {
+        println!("{}", t!("cmd_folder_pins"));
+        for item in pins {
+            println!("  {}", text(item));
+        }
+    }
+    if folders.is_empty() && pins.is_empty() {
         println!("{}", t!("cmd_folder_none"));
         return;
     }

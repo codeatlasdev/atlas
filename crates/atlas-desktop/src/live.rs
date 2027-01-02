@@ -15,7 +15,7 @@ use atlas_tui::{control, status};
 use serde_json::{Value, json};
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager};
-use watched::WatchedRoots;
+use watched::{WatchedRoots, lost_a_root};
 
 const POLL: Duration = Duration::from_secs(2);
 const NOTIFY_EVERY: Duration = Duration::from_secs(300);
@@ -99,6 +99,10 @@ impl LiveHub {
                         seen = now;
                         let _ = handle.emit("projects://changed", ());
                     }
+                }
+                // A project's folder was moved or deleted from a terminal of the app: no focus change will say it.
+                if lost_a_root(paths, id_of) {
+                    let _ = handle.emit("projects://changed", ());
                 }
                 for p in paths {
                     // git added or dropped a worktree of a watched checkout: let the list catch up.

@@ -109,6 +109,9 @@ pub enum ChatCommand {
         /// Only say what would be stopped
         #[arg(long)]
         dry_run: bool,
+        /// Also end the engine; the chat stays and its next message resumes the session
+        #[arg(long)]
+        end: bool,
     },
     /// Answer a permission request or a question (a person's act: refused to agents)
     Answer(AnswerArgs),
@@ -618,7 +621,8 @@ async fn run(command: ChatCommand, there: Option<HostClient>, json: bool) -> Res
         ChatCommand::Stop {
             conversation,
             dry_run,
-        } => stop(&host, &conversation, dry_run, json).await?,
+            end,
+        } => stop(&host, &conversation, dry_run, end, json).await?,
         ChatCommand::Answer(a) => answer(&host, a, json).await?,
         ChatCommand::Models { refresh, cwd, wait } => {
             models::models(&host, refresh, cwd, wait, json).await?
@@ -638,13 +642,19 @@ async fn run(command: ChatCommand, there: Option<HostClient>, json: bool) -> Res
             export::export(&host, &conversation, format, output.as_deref(), debug).await?;
         }
         ChatCommand::Trust { dir, agent, digest } => {
-            trust(&host, &dir, agent, digest, json).await?;
+            trust(&host, &dir, agent, digest, json).await?
         }
     }
     Ok(())
 }
 
-async fn stop(host: &Host, conversation: &str, dry_run: bool, json: bool) -> Result<(), Fail> {
+async fn stop(
+    host: &Host,
+    conversation: &str,
+    dry_run: bool,
+    end: bool,
+    json: bool,
+) -> Result<(), Fail> {
     if dry_run {
         let entry = host.entry(conversation).await?;
         let v = json!({"dry_run": true, "stopping": entry["running"], "queued": entry["queued"]});
@@ -654,6 +664,14 @@ async fn stop(host: &Host, conversation: &str, dry_run: bool, json: bool) -> Res
             } else {
                 t!("cmd_chat_nothing_running")
             });
+        });
+        return Ok(());
+    }
+    if end {
+        host.call("chat_close", json!({"conversation": conversation}))
+            .await?;
+        print(json, &json!({"ended": true}), |_| {
+            out(&t!("cmd_chat_ended"))
         });
         return Ok(());
     }

@@ -63,6 +63,7 @@
 	"cli_chat_stop_about": "Stop the running turn",
 	"cli_chat_stop_arg_conversation": "The chat",
 	"cli_chat_stop_arg_dry_run": "Only say what would be stopped",
+	"cli_chat_stop_arg_end": "Also end the engine; the chat stays and its next message resumes the session",
 	"cli_chat_switch_about": "Change the engine, model, effort or permission mode of a chat",
 	"cli_chat_switch_arg_agent": "Another engine: a new session that receives the conversation",
 	"cli_chat_switch_arg_conversation": "The chat",

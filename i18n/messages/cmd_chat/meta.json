@@ -13,6 +13,7 @@
 	"cmd_chat_deleted": {
 		"description": "`atlas chat` output: deleted"
 	},
+	"cmd_chat_ended": "atlas chat stop --end",
 	"cmd_chat_err_agent_refused": {
 		"description": "`atlas chat` output: err agent refused"
 	},

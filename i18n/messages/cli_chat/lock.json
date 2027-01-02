@@ -64,6 +64,7 @@
     "cli_chat_stop_about": "b997f4417574",
     "cli_chat_stop_arg_conversation": "c0fa7d92367f",
     "cli_chat_stop_arg_dry_run": "c10534a1d594",
+    "cli_chat_stop_arg_end": "d111a92298bd",
     "cli_chat_switch_about": "a573c207abbf",
     "cli_chat_switch_arg_agent": "5faba2c02b05",
     "cli_chat_switch_arg_conversation": "c0fa7d92367f",

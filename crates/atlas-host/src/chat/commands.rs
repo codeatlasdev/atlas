@@ -303,6 +303,7 @@ pub(super) async fn run(hub: &Arc<Hub>, cmd: Cmd, origin: &str) -> Answered {
             conversation,
             running,
         } => release(hub, &conversation, running).await,
+        Cmd::ChatSuspend { conversation } => lifecycle::suspend(hub, &conversation).await,
         Cmd::ChatClose {
             conversation,
             delete,

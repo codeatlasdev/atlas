@@ -59,6 +59,7 @@ pub fn route(cmd: &HostCmd) -> Route {
     use HostCmd as C;
     match cmd {
         C::PtyList {}
+        | C::RunningList {}
         | C::PtyInfo { .. }
         | C::PtyRunning { .. }
         | C::PtyRead { .. }

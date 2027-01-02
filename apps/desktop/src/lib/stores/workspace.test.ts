@@ -739,3 +739,18 @@ test("a terminal of the hidden bottom dock never has the focus, and choosing its
 	delete ws.doc.bottomGroup[W];
 	docks.bottom = false;
 });
+
+test("a terminal kept running leaves its tab and comes back as the same one, without being killed", () => {
+	if (!ws.worktree(W)) ws.doc.worktrees.push({ id: W, repoId: W, path: "/tmp/w", name: "w", isMain: true });
+	fresh();
+	killed.length = 0;
+	const term = ws.openTab(W, { kind: "terminal", label: "Terminal", pty: "keep-1" });
+	expect(ws.detach(term.id)).toBe(true);
+	expect(ws.tab(term.id)).toBeUndefined();
+	expect(ws.closedIn(W)).toEqual([]);
+	expect(ws.reattach(term.id)?.pty).toBe("keep-1");
+	expect(ws.focusedTab(W)?.id).toBe(term.id);
+	expect(ws.doc.detached).toEqual([]);
+	expect(killed).toEqual([]);
+	ws.closeTab(term.id);
+});

@@ -7,7 +7,7 @@ import { toast } from "@codeatlasdev/ui";
 import UnsavedDialog from "#lib/components/UnsavedDialog.svelte";
 import { docs, type OpenDoc } from "#lib/editor/docs.svelte.ts";
 import { m } from "#lib/i18n/m.ts";
-import { confirmLoss, lossesOf } from "#lib/shell/loses.ts";
+import { confirmClose, lossesOf } from "#lib/shell/loses.ts";
 import { undoAction } from "#lib/shell/notice.svelte.ts";
 import { HOLD_MS, ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 
@@ -49,12 +49,13 @@ function askUnsaved(names: string[]): Promise<"keep" | "discard" | "cancel"> {
 /** Close `ids` (pinned tabs already left out), asking once about what would end and once about unsaved edits. */
 export async function closeAsking(ids: string[]) {
 	const tabs = ids.map((id) => ws.tab(id)).filter((t): t is Tab => !!t);
-	const ok = await confirmLoss(await lossesOf(tabs), {
+	const answer = await confirmClose(await lossesOf(tabs), {
 		confirmLabel: ids.length === 1 ? m.shell_commands_close_tab() : m.shell_commands_close_tabs(),
 		after: m.shell_commands_loss_can_undo({ seconds: HOLD_MS / 1000 }),
 	});
-	if (!ok || !(await settle(ids))) return;
-	closeHeld(tabs);
+	if (!answer || !(await settle(ids))) return;
+	// Kept running: each terminal with a program leaves its row, the rest close as ever.
+	closeHeld(answer === "other" ? tabs.filter((t) => !ws.detach(t.id)) : tabs);
 }
 
 /** Close the tabs, holding their programs, and say so once with an Undo. */

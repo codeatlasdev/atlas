@@ -3,6 +3,7 @@
 	import { DropdownMenuItem, DropdownMenuSeparator } from "@codeatlasdev/ui";
 	import Lazy from "#lib/components/Lazy.svelte";
 	import { folders } from "#lib/folders/folders.svelte.ts";
+	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { revealLabel } from "#lib/keys.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { requestClose } from "#lib/shell/closeTab.ts";
@@ -14,6 +15,7 @@
 	let { a, root, item }: { a: OpenRow; root?: string | undefined; item?: string | null } = $props();
 
 	const p = $derived(store.projects.find((x) => x.id === a.at));
+	const pinned = $derived(!!root && !!item && folders.isPinned(root, item));
 
 	async function rename() {
 		const name = await promptDialog(m.workbench_new_tab_menu_rename_tab(), {
@@ -28,7 +30,12 @@
 
 <DropdownMenuItem onclick={rename}>{m.common_action_rename()}</DropdownMenuItem>
 {#if root && item && folders.supported}
-	<Lazy load={() => import("#lib/folders/MoveToFolder.svelte")} props={{ root, item }}>
+	<DropdownMenuItem onclick={() => void folders.pin(root, item, !pinned, a.name)}>
+		{pinned ? m.sidebar_unpin() : m.sidebar_pin()}
+	</DropdownMenuItem>
+{/if}
+{#if root && item && folders.supported}
+	<Lazy load={() => import("#lib/folders/MoveToFolder.svelte")} props={{ root, item, name: a.name }}>
 		{#snippet pending()}<DropdownMenuItem disabled>{m.folders_move_to()}</DropdownMenuItem>{/snippet}
 	</Lazy>
 {/if}
@@ -42,4 +49,8 @@
 	</DropdownMenuItem>
 {/if}
 <DropdownMenuSeparator />
+<!-- A terminal is a program: closing ends it, so it can also be kept. A chat goes on by itself. -->
+{#if a.tab.pty && !a.tab.watch && !(a.tab.pty in ws.exited)}
+	<DropdownMenuItem onclick={() => ws.detach(a.tab.id)}>{m.sidebar_keep_running()}</DropdownMenuItem>
+{/if}
 <DropdownMenuItem onclick={() => void requestClose([a.tab.id])}>{m.common_action_close()}</DropdownMenuItem>

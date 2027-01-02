@@ -7,7 +7,7 @@
 import { host } from "#lib/host.ts";
 import { list } from "#lib/i18n/fmt.ts";
 import { m } from "#lib/i18n/m.ts";
-import { confirmDialog } from "#lib/stores/ask.svelte.ts";
+import { choiceDialog, confirmDialog } from "#lib/stores/ask.svelte.ts";
 import { ws, type Tab } from "#lib/stores/workspace.svelte.ts";
 
 export interface Loss {
@@ -69,13 +69,27 @@ export async function confirmLoss(
 	opts: { confirmLabel: string; after: string },
 ): Promise<boolean> {
 	if (!losses.length) return true;
-	return confirmDialog(
-		losses.length === 1 ? lossLine(losses[0]) : m.shell_commands_loss_many({ count: losses.length }),
-		{
-			description: [...lossDetails(losses), opts.after].join("\n"),
-			confirmLabel: opts.confirmLabel,
-			cancelLabel: m.shell_commands_loss_keep(),
-			destructive: true,
-		},
-	);
+	return confirmDialog(question(losses), {
+		description: [...lossDetails(losses), opts.after].join("\n"),
+		confirmLabel: opts.confirmLabel,
+		cancelLabel: m.shell_commands_loss_keep(),
+		destructive: true,
+	});
+}
+
+const question = (losses: Loss[]) =>
+	losses.length === 1 ? lossLine(losses[0]) : m.shell_commands_loss_many({ count: losses.length });
+
+/** As {@link confirmLoss} for a close, which can also leave the programs running (`"other"`). */
+export async function confirmClose(
+	losses: Loss[],
+	opts: { confirmLabel: string; after: string },
+): Promise<boolean | "other"> {
+	if (!losses.length) return true;
+	return choiceDialog(question(losses), {
+		description: [...lossDetails(losses), opts.after].join("\n"),
+		confirmLabel: opts.confirmLabel,
+		cancelLabel: m.shell_commands_loss_keep(),
+		otherLabel: m.sidebar_keep_running(),
+	});
 }

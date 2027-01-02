@@ -231,6 +231,7 @@ class Workspace {
 	removeWorktree(id: string) {
 		// A watched pty is a crewmate's: it keeps running when the worktree goes.
 		const gone = this.tabsOf(id);
+		for (const t of this.doc.detached) if (t.worktreeId === id) this.endDetached(t.id);
 		const home = this.home(id);
 		const ptys = gone.flatMap((t) => (t.pty && !t.watch ? [t.pty] : []));
 		for (const pty of ptys) void host.ptyKill(pty).catch(() => {});
@@ -603,6 +604,47 @@ class Workspace {
 			this.activate(tabId);
 			return true;
 		};
+	}
+
+	/**
+	 * Close a terminal's tab and leave its program running: the sidebar keeps its row, and opens the same one again.
+	 * `false`: there is no program of its own to keep.
+	 */
+	detach(tabId: string): boolean {
+		const t = this.tab(tabId);
+		if (!t?.pty || t.watch || pinned(t) || t.pty in this.exited) return false;
+		const kept = $state.snapshot(t) as Tab;
+		const home = this.home(t.worktreeId);
+		const closed = this.doc.closed[home];
+		this.closeTab(tabId, false);
+		// Not something to reopen with ⌘⇧T: that would start a second program.
+		if (closed) this.doc.closed[home] = closed;
+		else delete this.doc.closed[home];
+		this.doc.detached.push(kept);
+		return true;
+	}
+
+	/** Open a kept terminal again, as it was. */
+	reattach(tabId: string): Tab | undefined {
+		const i = this.doc.detached.findIndex((t) => t.id === tabId);
+		const kept = this.doc.detached[i];
+		if (!kept || !this.worktree(kept.worktreeId)) return;
+		this.doc.detached.splice(i, 1);
+		const g = this.openGroup(kept.worktreeId);
+		this.doc.tabs.push({ ...kept, groupId: g.id });
+		g.order.push(tabId);
+		this.activate(tabId);
+		return this.tab(tabId);
+	}
+
+	/** End a kept terminal's program and forget its row. */
+	endDetached(tabId: string) {
+		const kept = this.doc.detached.find((t) => t.id === tabId);
+		if (!kept) return;
+		this.doc.detached = this.doc.detached.filter((t) => t.id !== tabId);
+		if (!kept.pty) return;
+		this.forgetPty(kept.pty);
+		void host.ptyKill(kept.pty).catch(() => {});
 	}
 
 	/** Put back a split that closing its last tab removed, when the others are still as they were. */

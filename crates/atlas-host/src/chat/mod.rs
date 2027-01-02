@@ -341,6 +341,11 @@ pub enum Cmd {
         #[serde(default)]
         group: Option<String>,
     },
+    /// End the engine of a chat that is at rest; the next message resumes its session, so nothing is lost. Replies
+    /// `{suspended}`: false when a turn, a side question, work in the background or a card keeps it.
+    ChatSuspend {
+        conversation: String,
+    },
     /// The raw engine frames of the chat, secrets scrubbed.
     ChatDebug {
         conversation: String,
@@ -489,6 +494,31 @@ fn for_a_person(cmd: &Cmd) -> bool {
             | Cmd::ChatProfile { .. }
             | Cmd::ChatToCrewmate { .. }
     )
+}
+
+/// The chats that have an engine, for `running_list`.
+pub(crate) fn running(hub: &Hub) -> Vec<crate::running::Row> {
+    let chats: Vec<_> = hub.chat.open.lock().values().cloned().collect();
+    chats
+        .into_iter()
+        .filter_map(|chat| {
+            // A chat that is stuck is not waited for.
+            let inner = chat
+                .inner
+                .try_lock_for(std::time::Duration::from_millis(50))?;
+            inner.engine.as_ref()?;
+            let r = &inner.record;
+            Some(crate::running::Row {
+                pid: r.pid,
+                view: serde_json::json!({
+                    "kind": "chat", "id": r.conversation, "agent": r.agent, "cwd": r.cwd,
+                    "project": crate::folders::project_of(&r.cwd), "title": r.title,
+                    "session_id": r.session_id, "state": overview::status(&inner).word(),
+                    "can_suspend": inner.resting(),
+                }),
+            })
+        })
+        .collect()
 }
 
 /// Every engine a keeper should hold and `held` does not list is given to it.

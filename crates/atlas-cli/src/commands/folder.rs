@@ -56,6 +56,16 @@ pub enum FolderCommand {
         #[arg(long)]
         to: Option<String>,
     },
+    /// Pin a chat or a crewmate of the project: it is shown first, also while closed
+    Pin {
+        /// chat:<conversation> or crewmate:<server>/<id>
+        item: String,
+    },
+    /// Take a pin away
+    Unpin {
+        /// chat:<conversation> or crewmate:<server>/<id>
+        item: String,
+    },
     /// Delete a folder; what is in it goes back to the list
     #[command(alias = "rm")]
     Delete {
@@ -161,12 +171,35 @@ impl FolderArgs {
         };
         let (mut reply, done) = match self.command {
             FolderCommand::List => {
-                let folders = list().await?;
+                let v = host
+                    .call("project_folder_list", json!({"project": project}))
+                    .await?;
                 if !self.json {
-                    print_list(&folders);
+                    print_list(
+                        v["folders"].as_array().map_or(&[][..], Vec::as_slice),
+                        v["pins"].as_array().map_or(&[][..], Vec::as_slice),
+                    );
                     return Ok(());
                 }
-                (json!({ "folders": folders }), String::new())
+                (v, String::new())
+            }
+            FolderCommand::Pin { item } => {
+                let v = host
+                    .call(
+                        "project_folder_pin",
+                        json!({"project": project, "item": item, "pinned": true}),
+                    )
+                    .await?;
+                (v, t!("cmd_folder_pinned", item = item.as_str()))
+            }
+            FolderCommand::Unpin { item } => {
+                let v = host
+                    .call(
+                        "project_folder_pin",
+                        json!({"project": project, "item": item, "pinned": false}),
+                    )
+                    .await?;
+                (v, t!("cmd_folder_unpinned", item = item.as_str()))
             }
             FolderCommand::Create { name, color, icon } => {
                 let v = host
@@ -232,8 +265,14 @@ fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
 }
 
-fn print_list(folders: &[Value]) {
-    if folders.is_empty() {
+fn print_list(folders: &[Value], pins: &[Value]) {
+    if !pins.is_empty() {
+        println!("{}", t!("cmd_folder_pins"));
+        for item in pins {
+            println!("  {}", text(item));
+        }
+    }
+    if folders.is_empty() && pins.is_empty() {
         println!("{}", t!("cmd_folder_none"));
         return;
     }

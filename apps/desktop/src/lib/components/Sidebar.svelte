@@ -55,6 +55,8 @@
 	import { placeOf, stepLabel } from "./sidebar/model.ts";
 	import { heldBy } from "#lib/shell/side/held.ts";
 	import { insideOf } from "#lib/shell/side/inside.ts";
+	import { chats } from "#lib/sessions/chats.svelte.ts";
+	import { entriesOf, runningClosed } from "#lib/sessions/rows.ts";
 	import { sidebar } from "./sidebar/state.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -67,7 +69,9 @@
 		activeRepo && !activeRepo.host && !activeRepo.missing ? activeRepo.root : undefined,
 	);
 	$effect(() => {
-		if (folderRoot) void folders.load(folderRoot);
+		if (!folderRoot) return;
+		void folders.load(folderRoot);
+		chats.watch();
 	});
 	let looseOver = $state(false);
 	/** The folders load with the first of them; their room is remembered, so the rows under them stay put. */
@@ -104,6 +108,13 @@
 	const waiting = $derived(needing + crewWaiting.count);
 	/** Any project survives the filter (drives the "no match" hint). */
 	let visible = $derived(repos.some(repoShown));
+
+	/** The chat on screen, as a folder or a pin names it. */
+	function focusedChat(): string | undefined {
+		const conversation =
+			ws.view === "worktree" ? ws.focusedTab(ws.selected?.id ?? "")?.conversation : undefined;
+		return conversation ? chatItem(conversation) : undefined;
+	}
 
 	// Neighbour availability bounds the native swipe: re-push the zones when the spaces change.
 	$effect(() => {
@@ -174,6 +185,16 @@
 					on: IDE,
 					label: () => m.sidebar_refresh_projects(),
 					run: () => void refreshProjects(),
+				},
+				{
+					id: "atlas::PinChat",
+					on: IDE,
+					label: () => m.sidebar_pin_command(),
+					run: () => {
+						const item = focusedChat();
+						if (folderRoot && item) void folders.pin(folderRoot, item, !folders.isPinned(folderRoot, item));
+					},
+					when: () => !!folderRoot && !!focusedChat() && folders.supported,
 				},
 				{
 					id: "atlas::RemoveMissingProjects",
@@ -265,9 +286,21 @@
 					></div>{/snippet}
 			</Lazy>
 			{@const root = folderRoot}
-			{@const loose = rows.filter(
-				(a) => !(root && a.tab.conversation && folders.holding(root, chatItem(a.tab.conversation))),
+			{@const listed = new Set(
+				root ? [...folders.pins(root), ...folders.of(root).flatMap((f) => f.items)] : [],
 			)}
+			{@const loose = rows.filter((a) => !(a.tab.conversation && listed.has(chatItem(a.tab.conversation))))}
+			{@const pins = root ? entriesOf(folders.pins(root), rows, (c) => chats.of(c)) : []}
+			<!-- Closed, and its turn still runs: in sight until it rests. -->
+			{@const running = root
+				? runningClosed(
+						chats.list,
+						rows,
+						listed,
+						new Set([activeRepo.root, ...sidebar.kids(activeRepo.id).map((p) => p.root)]),
+					)
+				: []}
+			{@const kept = ws.doc.detached.some((t) => ws.worktree(t.worktreeId)?.repoId === activeRepo.id)}
 			{#if root}
 				<div class="folders" bind:clientHeight={channelsHeight}>
 					<Lazy
@@ -278,7 +311,7 @@
 					</Lazy>
 				</div>
 			{/if}
-			{#if !activeRepo.missing && (rows.length || (root && folders.of(root).length))}
+			{#if !activeRepo.missing && (rows.length || kept || pins.length || running.length || (root && folders.of(root).length))}
 				<!-- Its "+" (shown on the section) loads after the first screen; the title does not move when it arrives. -->
 				<Lazy
 					load={() => import("#lib/place/SectionHead.svelte")}
@@ -286,6 +319,16 @@
 				>
 					{#snippet pending()}<span class="side-title side-head">{m.place_work()}</span>{/snippet}
 				</Lazy>
+				{#if root && pins.length}
+					<!-- Pinned comes first, open or closed, whatever folder it is in. -->
+					<div class="folders" role="group" aria-label={m.sidebar_pinned()}>
+						<span class="pins-title"><Pin size={10} aria-hidden="true" />{m.sidebar_pinned()}</span>
+						<Lazy
+							load={() => import("#lib/sessions/Entries.svelte")}
+							props={{ entries: pins, twins: new Set<string>(), root }}
+						/>
+					</div>
+				{/if}
 				{#if root && folders.of(root).length}
 					<div class="folders" bind:clientHeight={foldersHeight}>
 						<Lazy
@@ -306,6 +349,22 @@
 					)}
 				>
 					<WorkList rows={loose} repoId={activeRepo.id} {root} />
+					{#if root && running.length}
+						<Lazy
+							load={() => import("#lib/sessions/Entries.svelte")}
+							props={{
+								entries: running.map((closed) => ({ key: closed.conversation, closed })),
+								twins: new Set<string>(),
+								root,
+							}}
+						/>
+					{/if}
+					{#if kept}
+						<Lazy
+							load={() => import("#lib/sessions/DetachedRows.svelte")}
+							props={{ repoId: activeRepo.id }}
+						/>
+					{/if}
 				</div>
 			{/if}
 			{@render creating(activeRepo.id)}
@@ -463,6 +522,16 @@
 		height: 28px;
 	}
 	.item.creating {
+		color: var(--ca-text-secondary);
+	}
+	.pins-title {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		height: 20px;
+		padding-left: 22px;
+		font-size: 11px;
+		font-weight: 650;
 		color: var(--ca-text-secondary);
 	}
 	.folders {

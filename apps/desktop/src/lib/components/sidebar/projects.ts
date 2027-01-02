@@ -128,7 +128,8 @@ export async function removeProject(id: string) {
 	// Its terminals, and its worktrees', end with it.
 	const ids = [id, ...store.projects.filter((x) => x.parent === id).map((x) => x.id)];
 	const { lossesOf, lossLine } = await import("#lib/shell/loses.ts");
-	const losses = await lossesOf(ids.flatMap((w) => ws.tabsOf(w)));
+	const kept = ws.doc.detached.filter((t) => ids.includes(t.worktreeId));
+	const losses = await lossesOf([...ids.flatMap((w) => ws.tabsOf(w)), ...kept]);
 	const ok = await confirmDialog(m.sidebar_projects_remove_title({ name: p.name }), {
 		description: [
 			...losses.map(lossLine),

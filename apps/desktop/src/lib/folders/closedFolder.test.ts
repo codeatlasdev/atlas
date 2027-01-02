@@ -26,6 +26,7 @@ const { chatItem, folders } = await import("./folders.svelte.ts");
 const { ws } = await import("#lib/stores/workspace.svelte.ts");
 const { agents } = await import("#lib/stores/agents.svelte.ts");
 const { openWork } = await import("#lib/stores/openAgents.ts");
+const { chats } = await import("#lib/sessions/chats.svelte.ts");
 
 const saved = [ws.doc, agents.status];
 let app;
@@ -66,4 +67,33 @@ test("a closed folder says the chat on screen is in it, and what happens inside"
 	expect(row("web").querySelector('[data-mark="waiting"]')).not.toBeNull();
 	expect(row("api").hasAttribute("data-holds")).toBe(false);
 	expect(row("api").querySelector("[data-mark]")).toBeNull();
+});
+
+// The owner's report (alpha.36): closing an omp tab that was filed took it out of its folder.
+test("a chat a person filed keeps its row when its tab closes, and one press opens the same session", () => {
+	if (app) void unmount(app);
+	target.replaceChildren();
+	ws.doc = emptyDoc();
+	agents.status = {};
+	ws.doc.worktrees.push({ id: "w1", repoId: "w1", path: "/p/shop", name: "shop", isMain: true });
+	ws.select("w1");
+	const tab = ws.openTab("w1", { kind: "chat", label: "omp", agent: "omp", conversation: "c9" });
+	chats.list = [{ conversation: "c9", agent: "omp", cwd: "/p/shop", title: "fix the checkout" }];
+	folders.remember("/p/shop", [{ id: "f1", name: "web", collapsed: false, items: [chatItem("c9")] }]);
+	app = mount(FolderList, {
+		target,
+		props: {
+			root: "/p/shop",
+			get rows() {
+				return openWork();
+			},
+		},
+	});
+	ws.closeTab(tab.id);
+	flushSync();
+	const row = [...target.querySelectorAll("button")].find((b) => b.textContent.includes("fix the checkout"));
+	expect(row?.textContent).toContain("closed");
+	row.click();
+	flushSync();
+	expect(ws.focusedTab("w1")?.conversation).toBe("c9");
 });

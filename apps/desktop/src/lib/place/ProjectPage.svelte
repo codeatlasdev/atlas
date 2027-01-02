@@ -55,7 +55,6 @@
 	import Lazy from "#lib/components/Lazy.svelte";
 	import WorkRow from "#lib/place/WorkRow.svelte";
 	import ProjectIcon from "#lib/shell/ProjectIcon.svelte";
-	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import { mail } from "#lib/mail/mail.svelte.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
 	import { openAgents, pastSessions, showTab } from "#lib/stores/openAgents.ts";
@@ -272,7 +271,6 @@
 	<section class="project-page" aria-labelledby="project-title">
 		<ViewHeader>
 			{#snippet start()}
-				<ShowSidebar />
 				<ProjectIcon id={project.id} size={18} />
 				<h2 id="project-title">{project.name}</h2>
 			{/snippet}

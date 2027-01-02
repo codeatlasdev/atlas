@@ -39,6 +39,7 @@
 	"crew_server_page_home_registered": "{count} registered",
 	"crew_server_page_home_registered_one": "1 registered",
 	"crew_server_page_home_unread": "Could not check",
+	"crew_server_page_home_waits": "{count} waiting for you, below.",
 	"crew_server_page_home_working_last": "Working when last read",
 	"crew_server_page_label": "Settings of {name}",
 	"crew_server_page_not_read_hint": "{name} did not answer when this page opened, so there is nothing to show. It loads when the server is back.",

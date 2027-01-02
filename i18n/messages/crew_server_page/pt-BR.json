@@ -39,6 +39,7 @@
 	"crew_server_page_home_registered": "{count} cadastrados",
 	"crew_server_page_home_registered_one": "1 cadastrado",
 	"crew_server_page_home_unread": "Não foi possível verificar",
+	"crew_server_page_home_waits": "{count} esperando por você, abaixo.",
 	"crew_server_page_home_working_last": "Trabalhando na última leitura",
 	"crew_server_page_label": "Configurações de {name}",
 	"crew_server_page_not_read_hint": "{name} não respondeu quando esta página abriu, então não há nada para mostrar. Ela carrega quando o servidor voltar.",

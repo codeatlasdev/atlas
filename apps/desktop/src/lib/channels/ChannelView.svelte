@@ -3,6 +3,8 @@
 	 * One channel: who is in it and what each does now, the thread, and one box. The words are drawn by the chat's own
 	 * parts; who gets the next message is said under the box before it is sent.
 	 */
+	import BackButton from "#lib/shell/BackButton.svelte";
+	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
 	import { Ellipsis, Hash, Square } from "@lucide/svelte";
 	import { Button, DropdownMenuItem, Spinner } from "@codeatlasdev/ui";
 	import RowMore from "#lib/components/RowMore.svelte";
@@ -113,6 +115,8 @@
 		<div class="center" aria-busy="true"><Spinner size={16} /></div>
 	{:else}
 		<header>
+			<ShowSidebar />
+			<BackButton />
 			<Hash size={16} aria-hidden="true" />
 			<h1>{c.name}</h1>
 			{#if maker}<small class="made">{m.channels_made_by({ name: maker })}</small>{/if}

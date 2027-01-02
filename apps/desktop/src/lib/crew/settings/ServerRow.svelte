@@ -23,7 +23,15 @@
 		name,
 		update: given,
 		ownerOnly = null,
-	}: { hostKey: string; name: string; update?: ServerUpdate; ownerOnly?: string | null } = $props();
+		waiting = 0,
+	}: {
+		hostKey: string;
+		name: string;
+		update?: ServerUpdate;
+		ownerOnly?: string | null;
+		/** Things of this server that wait for the person, listed under this piece: it never says there is nothing to do. */
+		waiting?: number;
+	} = $props();
 
 	const appVersion = $derived(updates.info?.app.version ?? null);
 	// Made once per row, never from a prop default (a derivation): see BrowsersRow.
@@ -139,7 +147,9 @@
 			? u.progress.rollback
 				? m.crew_access_rollback_done({ version: u.endedOn })
 				: m.crew_access_done({ version: u.endedOn })
-			: m.crew_access_hero_current_body();
+			: waiting > 0
+				? m.crew_server_page_home_waits({ count: waiting })
+				: m.crew_access_hero_current_body();
 	});
 	const elapsed = $derived(u.running ? Math.max(0, Math.floor((now - u.startedAt) / 1000)) : 0);
 

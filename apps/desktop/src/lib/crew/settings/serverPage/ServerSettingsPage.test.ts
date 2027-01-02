@@ -60,7 +60,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 				tasks: [
 					{
 						id: "t-run",
-						ts: Date.now() / 1000 - 300,
+						ts: Date.now() / 1000 - 330,
 						source: "desktop",
 						prompt: `Fix the ${where} cart`,
 						state: "running",

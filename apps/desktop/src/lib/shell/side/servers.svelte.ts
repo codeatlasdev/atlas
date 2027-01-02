@@ -13,7 +13,6 @@ import { m } from "#lib/i18n/m.ts";
 import { doingWords, type Doing } from "#lib/shell/doing.ts";
 import { crew } from "#lib/stores/crew.svelte.ts";
 import { crewWaiting } from "#lib/stores/crewWaiting.svelte.ts";
-import { ws } from "#lib/stores/workspace.svelte.ts";
 import { toast } from "@codeatlasdev/ui";
 
 export interface ServerTile {
@@ -64,10 +63,6 @@ export function serverTiles(): ServerTile[] {
 		};
 	});
 }
-
-/** The server whose page is on screen. */
-export const openServerKey = (): string | null =>
-	ws.view === "crew" && crewNav.panel?.kind === "settings" ? crewNav.panel.hostKey : null;
 
 export const openServer = (hostKey: string, section?: string) => crewNav.openSettings({ hostKey, section });
 

@@ -39,6 +39,7 @@
 	"crew_server_page_home_registered": "Server page, integrations: how many MCP servers are registered; call with 2 or more",
 	"crew_server_page_home_registered_one": "Server page, integrations: one MCP server is registered",
 	"crew_server_page_home_unread": "Server page, integrations: the state could not be read",
+	"crew_server_page_home_waits": "On a server's Overview, under 'is up to date', when something waits for the person",
 	"crew_server_page_home_working_last": "Server page: heading of the running tasks while the server does not answer",
 	"crew_server_page_label": "Accessible name of a crew server's settings page; {name} is the server.",
 	"crew_server_page_not_read_hint": "Body of the not-read empty state; {name} is the server.",

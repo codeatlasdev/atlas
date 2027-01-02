@@ -2,7 +2,8 @@
 	/**
 	 * CrewList: the crewmates that no project of this computer holds (the ones in a project are listed under it): the
 	 * first mate, the crew groups, the rest by server and project, and the archived ones. A crew server that does not
-	 * answer is named here, whether the section is open or not.
+	 * answer is named here, whether the section is open or not. With `server`, the list of the server the person is in:
+	 * everybody who lives there, always open.
 	 */
 	import { untrack } from "svelte";
 	import { flip } from "svelte/animate";
@@ -30,12 +31,16 @@
 	import { publishOrder } from "#lib/place/order.svelte.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
+	import "#lib/shell/side/side.css";
 
 	let {
 		filter = "",
 		skip = new Set<string>(),
 		open: startOpen = false,
+		server,
 	}: {
+		/** The one crew server listed: its key. */
+		server?: string;
 		filter?: string;
 		/** `crewmateKey`s listed elsewhere. */
 		skip?: Set<string>;
@@ -44,11 +49,6 @@
 	} = $props();
 
 	let toggled = $state<boolean>();
-	const favoriteEntry = $derived(
-		firstMate.hero && !skip.has(crewmateKey(firstMate.hero.hostKey, firstMate.hero.crewmate.id))
-			? firstMate.hero
-			: undefined,
-	);
 	const needle = $derived(filter.trim().toLocaleLowerCase());
 	const matches = ({ crewmate }: { crewmate: Crewmate }) =>
 		!needle ||
@@ -57,9 +57,15 @@
 		);
 	// Archived crewmates are kept out of the list, the first mate and ⌘1…⌘9: they wait in their own section.
 	const listedHere = (e: { hostKey: string; crewmate: Crewmate }) =>
-		!skip.has(crewmateKey(e.hostKey, e.crewmate.id));
+		(server === undefined || e.hostKey === server) && !skip.has(crewmateKey(e.hostKey, e.crewmate.id));
+	const favoriteEntry = $derived(firstMate.hero && listedHere(firstMate.hero) ? firstMate.hero : undefined);
+	const servers = $derived(
+		server === undefined ? crew.servers : crew.servers.filter((h) => h.key === server),
+	);
 	const active = $derived(crew.activeCrewmates.filter(listedHere));
-	const archived = $derived(crew.archivedCrewmates);
+	const archived = $derived(
+		crew.archivedCrewmates.filter((e) => server === undefined || e.hostKey === server),
+	);
 	let archivedOpen = $state(false);
 	/** A server's folders a person closed here; a filter opens them. */
 	let closedGroups = $state<Record<string, boolean>>({});
@@ -137,15 +143,17 @@
 	const invite = $derived(
 		!needle &&
 			!skip.size &&
-			crew.activeCrewmates.length < 2 &&
-			crew.servers.some((h) => crew.connOf(h) === "ok" && (isCrewServerKey(h.key) || h.crewmates.length > 0)),
+			(server === undefined ? crew.activeCrewmates.length < 2 : active.length === 0) &&
+			servers.some((h) => crew.connOf(h) === "ok" && (isCrewServerKey(h.key) || h.crewmates.length > 0)),
 	);
 
 	const held = (list: { hostKey: string; crewmate: Crewmate }[]) =>
 		heldBy(list.map((e) => insideOf.crewmate(e.hostKey, e.crewmate, isActive)));
 
 	/** A server with nobody on it has one thing to say (the invitation): it is not folded away. */
-	const expanded = $derived(toggled ?? (startOpen || !!needle || shownHere || (others === 0 && invite)));
+	const expanded = $derived(
+		server !== undefined || (toggled ?? (startOpen || !!needle || shownHere || (others === 0 && invite))),
+	);
 </script>
 
 <!-- One row for the grouped and the ungrouped lists: they drifted apart when each had its own copy (a paused crewmate in a
@@ -161,12 +169,24 @@
 {/snippet}
 
 <div class="crew-list" style:--face-pad={FACE_PAD}>
-	{#each crew.servers.filter((h) => crew.connOf(h) !== "ok" && isCrewServerKey(h.key)) as h (h.key)}
+	{#each servers.filter((h) => crew.connOf(h) !== "ok" && isCrewServerKey(h.key)) as h (h.key)}
 		<!-- A crew server that is not answering yet: its state in words (connecting, or why it can't be reached and
 		     when it is tried again), never an empty list that looks like the crew is gone. -->
 		<ServerStatus server={h} />
 	{/each}
-	{#if others > 0 || listedGroups.length > 0 || invite}
+	{#if server !== undefined}
+		<div class="side-title side-head own">
+			<span>{m.place_group_crewmates()}</span>
+			<button
+				class="add"
+				aria-label={m.crew_workspace_sidebar_header_new_crewmate()}
+				title={m.crew_workspace_sidebar_header_new_crewmate()}
+				onclick={() => recruit.start({ hostKey: server })}
+			>
+				<Plus size={14} />
+			</button>
+		</div>
+	{:else if others > 0 || listedGroups.length > 0 || invite}
 		<div class="section">
 			<SideSection
 				label={m.place_other_crewmates()}
@@ -230,7 +250,7 @@
 			{/each}
 			{#if invite}
 				<!-- A crew of one (the first mate alone): the list says what comes next instead of standing empty. -->
-				<button class="invite" onclick={() => recruit.start()} disabled={recruit.creating}>
+				<button class="invite" onclick={() => recruit.start({ hostKey: server })} disabled={recruit.creating}>
 					<span class="invite-face" aria-hidden="true"><Plus size={14} /></span>
 					<span class="invite-body">
 						<span class="invite-title">{m.crew_workspace_empty_recruit_a_crewmate()}</span>
@@ -273,6 +293,21 @@
 	}
 	.section {
 		padding: 0 var(--side-hit);
+	}
+	.own {
+		margin-inline: var(--side-hit);
+		padding-left: 8px;
+	}
+	.add {
+		display: grid;
+		place-items: center;
+		width: 22px;
+		height: 22px;
+		padding: 0;
+		border: 0;
+		border-radius: 6px;
+		background: var(--ca-vibrancy-fill);
+		color: var(--ca-text-primary);
 	}
 	/* Host header (multi-host only) */
 	.host-hd {

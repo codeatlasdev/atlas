@@ -16,6 +16,7 @@
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import SideSection from "#lib/shell/side/SideSection.svelte";
 	import ShowSidebar from "#lib/shell/ShowSidebar.svelte";
+	import BackButton from "#lib/shell/BackButton.svelte";
 	import { m } from "#lib/i18n/m.ts";
 	import { dateTime } from "#lib/i18n/fmt.ts";
 
@@ -72,6 +73,7 @@
 
 <header data-tauri-drag-region>
 	<ShowSidebar />
+	<BackButton />
 	<h1>{m.workbench_agents_title_agents()}</h1>
 	{#if all.length}
 		<span class="sub">{m.workbench_agents_summary({ working, total: all.length })}</span>

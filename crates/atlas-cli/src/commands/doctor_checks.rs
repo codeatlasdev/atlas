@@ -58,6 +58,8 @@ pub struct Facts {
     /// Installed skill copies that are outdated or no longer shipped; `Err` carries why they
     /// could not be read.
     pub stale_skills: Result<Vec<PathBuf>, Why>,
+    /// The agents whose hooks, plugin or MCP entry are not what this atlas writes.
+    pub stale_agents: Vec<&'static str>,
 }
 
 /// The terminal host's LaunchAgent or systemd unit.
@@ -336,6 +338,26 @@ pub fn evaluate_in(tag: &str, f: &Facts) -> Vec<Check> {
             fix: Some("atlas skills status".into()),
         },
     });
+    v.push(match f.stale_agents.as_slice() {
+        [] => Check {
+            name: "agents",
+            status: Status::Ok,
+            detail: t_in!(tag, "cmd_misc_dc_agents_ok"),
+            fix: None,
+        },
+        stale => Check {
+            name: "agents",
+            status: Status::Warn,
+            detail: t_in!(tag, "cmd_misc_dc_agents_stale", agents = stale.join(", ")),
+            fix: Some(
+                stale
+                    .iter()
+                    .map(|agent| format!("atlas setup {agent} --apply"))
+                    .collect::<Vec<_>>()
+                    .join(" && "),
+            ),
+        },
+    });
     v
 }
 
@@ -384,6 +406,7 @@ fn label(tag: &str, name: &str) -> String {
         "terminal keeper" => t_in!(tag, "cmd_misc_dc_name_keeper"),
         "local https" => t_in!(tag, "cmd_misc_dc_name_local_https"),
         "skills" => t_in!(tag, "cmd_misc_dc_name_skills"),
+        "agents" => t_in!(tag, "cmd_misc_dc_name_agents"),
         other => other.to_string(),
     }
 }
@@ -504,6 +527,7 @@ impl Facts {
             gui,
             hostd,
             stale_skills: super::skills::stale().map_err(|e| Why::Other(format!("{e:#}"))),
+            stale_agents: super::setup::outdated(),
             https: if std::env::var("ATLAS_PROXY_TLS").is_ok_and(|v| v.trim() == "0") {
                 Https::Off
             } else if atlas_core::proxy::ca_trusted(&atlas_core::proxy::dir()) {
@@ -618,6 +642,7 @@ mod tests {
             login_error: None,
             https: Https::Trusted,
             stale_skills: Ok(Vec::new()),
+            stale_agents: Vec::new(),
         }
     }
 

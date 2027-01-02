@@ -64,16 +64,11 @@ const TEXT_MAX: usize = 8 * 1024;
 const LISTED: usize = 100;
 /// How long a message waits when the sender does not say.
 const WAITS_MS: u64 = 24 * 3_600_000;
-/// The most messages between one pair in an hour.
-const PAIR_PER_HOUR: usize = 30;
-/// The most replies in a row with no person in between.
-const DEPTH_MAX: u8 = 5;
-/// The same two for a helper and the one that started it: thirty rounds of review, and a night of them.
-const TEAM_DEPTH_MAX: u8 = 60;
-const TEAM_PER_HOUR: usize = 120;
-/// The same text to the same agent within this long is the same message.
+/// The same text to the same agent within this long is a repeat.
 const REPEAT_MS: u64 = 10 * 60_000;
-const HOUR_MS: u64 = 3_600_000;
+/// More than [`BURST`] messages between two agents within [`BURST_MS`] is a burst.
+const BURST: u64 = 10;
+const BURST_MS: u64 = 10_000;
 
 /// What `mail_put` carries.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -114,8 +109,6 @@ pub(crate) struct Mail {
     conns: Mutex<HashMap<u64, Conn>>,
     /// The permission mode each pane's hooks last reported.
     modes: Mutex<HashMap<String, String>>,
-    /// When a person last prompted the session of a key: the replies in a row are counted from there.
-    person_at: Mutex<HashMap<String, u64>>,
     /// As a server: what each computer of the person last said ([`far`]).
     far: Mutex<HashMap<String, far::Heard>>,
     /// As a computer: what each crew server last answered ([`publish`]).
@@ -133,7 +126,6 @@ impl Default for Mail {
             open: AtomicUsize::new(usize::MAX),
             conns: Mutex::default(),
             modes: Mutex::default(),
-            person_at: Mutex::default(),
             far: Mutex::default(),
             servers: Mutex::default(),
             told: Mutex::default(),
@@ -280,7 +272,7 @@ pub(crate) fn report(
             channel: None,
             id: atlas_core::sys::random_hex(4)?,
             client_id: Some(client_id.to_string()),
-            depth: 1,
+            not_before: 0,
             from: store::Party {
                 name: from.1,
                 key: Some(from.0),

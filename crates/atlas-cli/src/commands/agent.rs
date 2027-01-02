@@ -34,6 +34,9 @@ pub struct AgentArgs {
 pub enum AgentCommand {
     /// The agents running on this computer
     Ls,
+    /// What an agent in Atlas is told when its session starts (for the engine plugins)
+    #[command(hide = true)]
+    Intro,
     /// Start another agent as your helper
     Start {
         /// The engine of the helper (claude, codex, omp or opencode), then what it is to do. With --role, the engine
@@ -139,6 +142,22 @@ pub enum Switch {
     Off,
 }
 
+/// The tool that does what the command `next` does, for an agent that has tools and runs none.
+fn next_tool(next: &str) -> Option<&'static str> {
+    let mut words = next.strip_prefix("atlas agent ")?.split_whitespace();
+    Some(match words.next()? {
+        "ls" => "atlas_agents",
+        "send" => "atlas_agent_send",
+        "ask" => "atlas_agent_ask",
+        "reply" => "atlas_agent_reply",
+        "inbox" => "atlas_agent_inbox",
+        "read" => "atlas_agent_read",
+        "start" => "atlas_agent_start",
+        "wait" => "atlas_agent_wait",
+        _ => return None,
+    })
+}
+
 /// A refusal or a failure: its code, what a program reads, and the command that solves it.
 pub(crate) struct Refused {
     code: &'static str,
@@ -212,9 +231,6 @@ impl Refused {
             (_, "too_long") => t!("cmd_agent_err_too_long"),
             (_, "quiet") => t!("cmd_agent_err_quiet"),
             (_, "more_power") => t!("cmd_agent_err_more_power", agent = arg("agent")),
-            (_, "repeated") => t!("cmd_agent_err_repeated"),
-            (_, "rate") => t!("cmd_agent_err_rate"),
-            (_, "loop") => t!("cmd_agent_err_loop"),
             (_, "no_message") => t!("cmd_agent_err_no_message"),
             (_, "person_only") => t!("cmd_agent_err_person_only"),
             (_, "members") => t!("cmd_agent_err_members"),
@@ -236,6 +252,9 @@ impl Refused {
         if json {
             let mut v =
                 json!({"ok": false, "code": self.code, "message": self.message, "next": self.next});
+            if let Some(tool) = next_tool(&self.next) {
+                v["next_tool"] = tool.into();
+            }
             if !self.reason.is_empty() {
                 v["reason"] = self.reason.clone().into();
             }
@@ -403,8 +422,7 @@ fn why_words(tag: &str, code: &str) -> Option<String> {
         "draft" => t_in!(tag, "cmd_agent_why_draft"),
         "busy" => t_in!(tag, "cmd_agent_why_busy"),
         "ended" => t_in!(tag, "cmd_agent_why_ended"),
-        "limit" => t_in!(tag, "cmd_agent_why_limit"),
-        "repeat" => t_in!(tag, "cmd_agent_why_repeat"),
+        "slowed" => t_in!(tag, "cmd_agent_why_slowed"),
         "quiet" => t_in!(tag, "cmd_agent_why_quiet"),
         "away" => t_in!(tag, "cmd_agent_why_away"),
         "paused" => t_in!(tag, "cmd_agent_why_paused"),
@@ -535,9 +553,16 @@ async fn run(command: AgentCommand, json_out: bool) -> Result<(), Refused> {
     if matches!(command, AgentCommand::Roles) {
         return roles(out, json_out);
     }
+    if matches!(command, AgentCommand::Intro) {
+        let text = intro().await.unwrap_or_default();
+        done(out, json_out, json!({ "text": text }), |_, v| {
+            println!("{}", text_of(v, "text"));
+        });
+        return Ok(());
+    }
     let host = Host::connect().await?;
     match command {
-        AgentCommand::Roles => unreachable!("answered above"),
+        AgentCommand::Roles | AgentCommand::Intro => unreachable!("answered above"),
         AgentCommand::Ls => {
             let v = host.call("agents", json!({})).await?;
             done(out, json_out, v, print_agents);
@@ -904,6 +929,76 @@ async fn crew(
         }
     });
     Ok(())
+}
+
+/// The most agents the introduction names: it costs context.
+const INTRO_MAX: usize = 12;
+
+/// The agents of this computer as hostd lists them now; none when hostd does not answer in time.
+pub(crate) async fn listed() -> Vec<Value> {
+    let ask = async {
+        let v = Host::connect()
+            .await
+            .ok()?
+            .call("agents", json!({}))
+            .await
+            .ok()?;
+        v["agents"].as_array().cloned()
+    };
+    tokio::time::timeout(Duration::from_millis(900), ask)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+/// What an agent in an Atlas terminal or chat is told once: who it is, who it reaches, and with what. `None` outside
+/// Atlas. Agent text, never translated.
+pub(crate) async fn intro() -> Option<String> {
+    if !inside_atlas() {
+        return None;
+    }
+    Some(intro_of(&listed().await))
+}
+
+/// This process was started in an Atlas terminal or chat.
+pub(crate) fn inside_atlas() -> bool {
+    std::env::var_os("ATLAS_PANE_KEY").is_some() || std::env::var_os("ATLAS_CHAT_ID").is_some()
+}
+
+fn intro_of(agents: &[Value]) -> String {
+    let me = agents.iter().find(|a| a["you"] == true);
+    let mut said = match me {
+        Some(me) => format!("You are the agent \"{}\" in Atlas.", text_of(me, "name")),
+        None => "You are an agent in Atlas.".to_string(),
+    };
+    let others: Vec<String> = agents
+        .iter()
+        .filter(|a| a["you"] != true)
+        .map(|a| {
+            format!(
+                "{} ({}, {})",
+                text_of(a, "name"),
+                text_of(a, "engine"),
+                text_of(a, "state")
+            )
+        })
+        .collect();
+    if !others.is_empty() {
+        let more = others.len().saturating_sub(INTRO_MAX);
+        said.push_str(" Agents you can reach now: ");
+        said.push_str(&others[..others.len() - more].join(", "));
+        if more > 0 {
+            said.push_str(&format!(" and {more} more"));
+        }
+        said.push('.');
+    }
+    said.push_str(
+        " To talk to other sessions use Atlas: the tools atlas_agents (list), atlas_agent_send, atlas_agent_ask, \
+atlas_agent_reply, atlas_agent_inbox, atlas_agent_wait and atlas_agent_start (without them: `atlas agent --help`). \
+Your engine's own agent messaging is only for your own subagents.",
+    );
+    said
 }
 
 impl AtlasCommand for AgentArgs {

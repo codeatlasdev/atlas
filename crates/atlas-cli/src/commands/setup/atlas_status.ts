@@ -1,23 +1,53 @@
 // managed by atlas setup — atlas __ATLAS_VERSION__ — do not edit; `atlas setup omp --apply` rewrites this file
 //
 // Posts omp lifecycle events to Atlas Desktop so it can show agent state
-// (working / waiting / blocked / done) per terminal. Inert unless omp runs in an
-// Atlas Desktop terminal (ATLAS_HOOK_ENDPOINT set). The endpoint file is re-read
+// (working / waiting / blocked / done) per terminal. The endpoint file is re-read
 // on every event, so it survives app restarts. Never throws; 1s timeout.
+//
+// In an Atlas terminal or chat it also gives the session Atlas's tools for talking to other agents, says once who it
+// is and who it reaches, and sends omp's own `write agent://<pid>` to another session through Atlas. omp's subagents
+// keep omp's messaging.
 
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 interface Ctx {
 	hasUI?: boolean;
+	agent?: { kind?: string };
 	ui?: { notify(message: string, type?: "info" | "warning" | "error"): void };
 	sessionManager?: { getSessionId?: () => string; getSessionFile?: () => string | undefined };
 	cwd?: string;
 	model?: { id?: string };
 }
 type Handler = (event: Record<string, unknown>, ctx: Ctx) => unknown;
+interface ToolResult {
+	content: { type: "text"; text: string }[];
+	isError?: boolean;
+}
 interface Api {
 	on(event: string, handler: Handler): void;
+	/** Absent in hosts that only run event hooks. */
+	registerTool?(tool: {
+		name: string;
+		label: string;
+		description: string;
+		parameters: unknown;
+		approval: "read" | "write" | "exec";
+		loadMode: "essential";
+		execute(id: string, params: Record<string, unknown>, signal: AbortSignal | undefined): Promise<ToolResult>;
+	}): void;
+	zod?: Zod;
+}
+interface Schema {
+	optional(): Schema;
+	describe(text: string): Schema;
+}
+interface Zod {
+	object(shape: Record<string, Schema>): unknown;
+	string(): Schema;
+	number(): Schema;
+	boolean(): Schema;
+	array(of: Schema): Schema;
 }
 
 const ENDPOINT = process.env.ATLAS_HOOK_ENDPOINT;
@@ -175,6 +205,151 @@ async function mail(name: string, event: Record<string, unknown>, ctx: Ctx): Pro
 	}
 }
 
+/** `atlas agent --json <args>` as this session: what it answered, refusals included. */
+function atlas(args: string[], signal?: AbortSignal): Promise<{ ok: boolean; text: string; answer: Record<string, unknown> }> {
+	const { promise, resolve } = Promise.withResolvers<{ ok: boolean; text: string; answer: Record<string, unknown> }>();
+	const end = (ok: boolean, out: string) => {
+		let answer: Record<string, unknown> = {};
+		try {
+			const v: unknown = JSON.parse(out);
+			if (isObj(v)) answer = v;
+		} catch {}
+		resolve({ ok, text: out.trim(), answer });
+	};
+	try {
+		const child = spawn("atlas", ["agent", "--json", ...args], {
+			env: { ...process.env, ATLAS_AGENT: "omp" },
+			stdio: ["ignore", "pipe", "pipe"],
+			windowsHide: true,
+			signal,
+		});
+		let out = "";
+		let err = "";
+		child.stdout.on("data", (d) => (out += d));
+		child.stderr.on("data", (d) => (err += d));
+		child.on("error", (e) => end(false, String(e)));
+		child.on("close", (code) => end(code === 0, out || err));
+	} catch (e) {
+		end(false, String(e));
+	}
+	return promise;
+}
+
+/** Atlas's road between agents, as tools of the session. */
+function registerTalk(pi: Api): void {
+	const z = pi.zod;
+	if (!pi.registerTool || !z) return;
+	const who = () => z.string().describe("the agent's name, from atlas_agents");
+	const tool = (
+		name: string,
+		description: string,
+		shape: Record<string, Schema>,
+		approval: "read" | "write" | "exec",
+		argv: (p: Record<string, unknown>) => string[],
+	) =>
+		pi.registerTool?.({
+			name,
+			label: name,
+			description,
+			parameters: z.object(shape),
+			approval,
+			loadMode: "essential",
+			async execute(_id, params, signal) {
+				const r = await atlas(argv(params), signal);
+				return { content: [{ type: "text", text: r.text }], isError: !r.ok };
+			},
+		});
+	const seconds = (v: unknown, flag: string) => (typeof v === "number" ? [`${flag}=${Math.min(Math.max(Math.trunc(v), 0), 240)}`] : []);
+	tool("atlas_agents", "The other agents and sessions you can reach through Atlas: {agents: [{name, engine, state, now, you}]}.", {}, "read", () => ["ls"]);
+	tool(
+		"atlas_agent_send",
+		"Send a message to another agent or session (not your own subagents: those are agent://). There is no limit on how much you talk.",
+		{ to: who(), text: z.string().describe("the message, 8 KB at most; for more, send a file's path") },
+		"write",
+		(p) => ["send", "--", String(p.to), String(p.text)],
+	);
+	tool(
+		"atlas_agent_ask",
+		"Ask another agent and wait for its answer. When the wait runs out the question stays: go on with atlas_agent_wait.",
+		{ to: who(), text: z.string(), wait_seconds: z.number().optional().describe("default 120, at most 240") },
+		"write",
+		(p) => ["ask", ...seconds(p.wait_seconds ?? 120, "--wait"), "--", String(p.to), String(p.text)],
+	);
+	tool(
+		"atlas_agent_reply",
+		"Answer a message another agent or your person sent you, by its id.",
+		{ id: z.string(), text: z.string() },
+		"write",
+		(p) => ["reply", "--", String(p.id), String(p.text)],
+	);
+	tool("atlas_agent_inbox", "The messages waiting for you; reading takes them.", {}, "read", () => ["inbox"]);
+	tool(
+		"atlas_agent_wait",
+		"Wait for agents to finish their turns, or for answers to messages you asked.",
+		{
+			who: z.array(z.string()).describe("agents' names or message ids"),
+			any: z.boolean().optional(),
+			wait_seconds: z.number().optional().describe("default 120, at most 240"),
+		},
+		"read",
+		(p) => [
+			"wait",
+			...seconds(p.wait_seconds ?? 120, "--timeout"),
+			...(p.any === true ? ["--any"] : []),
+			"--",
+			...(Array.isArray(p.who) ? p.who.map(String) : []),
+		],
+	);
+	tool(
+		"atlas_agent_start",
+		"Start a helper of any engine in a chat of its own, with no more permission than yours. Its result is written to you.",
+		{ engine: z.string().describe("claude, codex, omp or opencode"), task: z.string(), name: z.string().optional() },
+		"exec",
+		(p) => ["start", ...(p.name ? [`--name=${p.name}`] : []), "--", String(p.engine), String(p.task)],
+	);
+}
+
+/** omp's name for another omp session's main agent, or one of its subagents. */
+const OTHER_SESSION = /^agent:\/\/(\d+)(?:\/[^?]*)?$/;
+
+/**
+ * `write agent://<pid>` reaches another session behind Atlas's back: send it through Atlas instead, so the person sees
+ * it and Atlas's rules hold. A process Atlas does not know is omp's business. `agent://<name>` (this session's own
+ * subagents) is never touched.
+ */
+function routeNative(pi: Api): void {
+	pi.on("tool_call", async (event) => {
+		const input = event.input as { path?: unknown; content?: unknown } | undefined;
+		if (event.toolName !== "write" || typeof input?.path !== "string" || typeof input.content !== "string") return undefined;
+		const pid = OTHER_SESSION.exec(input.path)?.[1];
+		if (!pid) return undefined;
+		const r = await atlas(["send", "--", `pid:${pid}`, input.content]);
+		if (r.ok) {
+			const to = String(r.answer.to);
+			return {
+				block: true,
+				reason: `Delivered through Atlas to "${to}" (message ${String(r.answer.id)}). Do not send it again. To go on talking to it use atlas_agent_send or atlas_agent_ask with to="${to}".`,
+			};
+		}
+		// Atlas's own rules (talk turned off, an agent that may do more) are not to be walked around.
+		return r.answer.code === "mail.refused" && r.answer.reason !== "unknown_name" && r.answer.reason !== "unknown_sender"
+			? { block: true, reason: `Atlas did not send this: ${r.text}` }
+			: undefined;
+	});
+}
+
+/** Who the session is and whom it reaches, once, for the agent a person talks to. */
+function introduction(): (ctx: Ctx) => Promise<string | undefined> {
+	const told = new Set<string>();
+	return async (ctx) => {
+		const id = ctx.sessionManager?.getSessionId?.() ?? "";
+		if (ctx.agent?.kind === "sub" || told.has(id)) return undefined;
+		told.add(id);
+		const { answer } = await atlas(["intro"]);
+		return typeof answer.text === "string" && answer.text ? answer.text : undefined;
+	};
+}
+
 /**
  * Mail reaches a running omp without typing: with the result of a tool, at the end of a turn (which goes on with it)
  * and at the start of the next one.
@@ -193,17 +368,25 @@ function carryMail(pi: Api): void {
 export default function atlasStatus(pi: Api): void {
 	notifyWhenUpdated(pi);
 	registerResume(pi);
+	// A terminal or chat of Atlas. A crewmate has its own tools.
+	const inAtlas = !!(process.env.ATLAS_PANE_KEY || process.env.ATLAS_CHAT_ID) && !process.env.ATLAS_PANE_KEY?.startsWith("crew:");
+	const intro = inAtlas ? introduction() : undefined;
+	if (inAtlas) {
+		registerTalk(pi);
+		routeNative(pi);
+	}
+	if (ENDPOINT) carryMail(pi);
+	// The start of a turn takes the mail and, once, says who the session is.
+	if (ENDPOINT || intro) {
+		pi.on("before_agent_start", async (event, ctx) => {
+			const said = await Promise.all([intro?.(ctx ?? {}), ENDPOINT ? mail("before_agent_start", event ?? {}, ctx ?? {}) : undefined]);
+			const content = said.filter(Boolean).join("\n\n");
+			return content ? { message: { customType: "atlas-mail", content, display: true, attribution: "agent" } } : undefined;
+		});
+	}
 	if (!ENDPOINT) return;
-	carryMail(pi);
 	for (const name of EVENTS) {
-		// The start of a turn also takes mail; every other event is only said.
-		if (name === "before_agent_start") {
-			pi.on(name, async (event, ctx) => {
-				const text = await mail(name, event ?? {}, ctx ?? {});
-				return text ? { message: { customType: "atlas-mail", content: text, display: true, attribution: "agent" } } : undefined;
-			});
-			continue;
-		}
+		if (name === "before_agent_start") continue;
 		pi.on(name, (event, ctx) => {
 			const req = post(name, event ?? {}, ctx ?? {});
 			// For tool_call events hostd writes the journal start before the tool runs, so the POST must

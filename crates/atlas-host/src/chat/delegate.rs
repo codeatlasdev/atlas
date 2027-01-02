@@ -281,18 +281,6 @@ pub(crate) fn answered(hub: &Hub, parent: &str, conversation: &str) {
     }
 }
 
-/// Whether one of `a` and `b` (session keys) is the helper of the other.
-pub(crate) fn paired(hub: &Hub, a: &str, b: &str) -> bool {
-    let of = |helper: &str, parent: &str| {
-        helper
-            .strip_prefix("chat:")
-            .and_then(|c| record::load(&hub.dir, c))
-            .and_then(|r| r.delegation)
-            .is_some_and(|d| d.parent == parent)
-    };
-    of(a, b) || of(b, a)
-}
-
 /// Whether a helper of `key` works or has something to say: what `key` ends with is not its result yet.
 fn waits_for_helpers(hub: &Hub, key: &str) -> bool {
     record::all(&hub.dir).iter().any(|r| {

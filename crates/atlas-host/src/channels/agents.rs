@@ -252,10 +252,6 @@ fn next(c: &Channel, who: &Member, posted: &Posted) -> String {
             .collect::<Vec<_>>()
             .join(", ")
     };
-    if posted.limited {
-        return "The agents reached the limit of answers to each other, so stop here and tell your person."
-            .into();
-    }
     if let Some((handle, why)) = posted.refused.first() {
         let how = match why.as_str() {
             "crew_closed" => ": your person opens it with `atlas agent crew on`",

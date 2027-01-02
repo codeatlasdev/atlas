@@ -56,7 +56,7 @@
       "text": "main is red: do not land yet",
       "to": "shop-cli/omp",
       "to_tab": "pty-pane:b:omp",
-      "why": "limit"
+      "why": "more_power"
     },
     {
       "at": 1798588800000,
@@ -93,8 +93,7 @@
     "draft",
     "busy",
     "ended",
-    "limit",
-    "repeat",
+    "slowed",
     "quiet",
     "away",
     "paused",

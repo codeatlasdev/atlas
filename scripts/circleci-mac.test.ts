@@ -175,9 +175,9 @@ describe("both sides agree", () => {
 	const ci = Bun.YAML.parse(readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")) as any;
 	const mobile = Bun.YAML.parse(readFileSync(join(root, ".github/workflows/mobile-release.yml"), "utf8")) as any;
 
-	test("the Rust tests run for a candidate and on request, the gallery and the iOS build only on request", () => {
+	test("the Rust tests, the gallery and the iOS build run only on request (CI is off: no release reads them)", () => {
 		for (const [name, branch, candidate] of [
-			["rust-macos", "ci/mac-tests-x", true],
+			["rust-macos", "ci/mac-tests-x", false],
 			["ui-gallery", "ci/mac-gallery-x", false],
 			["ios-rehearsal", "ci/mac-ios-x", false],
 		] as const) {

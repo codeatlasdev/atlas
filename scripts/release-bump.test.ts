@@ -114,6 +114,15 @@ describe("the version bump of a fully tested parent", () => {
 		expect(gate.out).toContain(URL);
 	});
 
+	test("CI off: the candidate of an alpha has no run of its own and its parent says so; a red parent or a beta waits", () => {
+		const of = (sha: string) => `repos/o/r/actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=30`;
+		const off = { ...dispatched(parent), [runs(parent, "workflow_dispatch")]: "", [of(bump)]: "", [of(parent)]: "success CI [off, nothing tested] main" };
+		const gate = (tag: string, api = off) => script("ci-passed.ts", [bump, tag], api);
+		expect(gate("v1.0.0-alpha.2")).toMatchObject({ code: 0, out: `CI is off, nothing was tested on ${bump}` });
+		expect(gate("v1.0.0-alpha.2", { ...off, [of(parent)]: `failure CI\n${off[of(parent)]}` }).code).toBe(1);
+		expect(gate("v1.0.0-beta.1").code).toBe(1);
+	});
+
 	test.each([
 		["a source file", "crates/atlas-core/src/lib.rs", (t: string) => `${t} `],
 		["a new file", "extra.txt", () => "x"],

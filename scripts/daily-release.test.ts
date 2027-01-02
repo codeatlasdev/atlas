@@ -205,6 +205,22 @@ describe("plan", () => {
 	});
 });
 
+describe("while CI is off", () => {
+	const off = { head_branch: "main", status: "completed", conclusion: "success", display_title: "CI [off, nothing tested] main", event: "push" };
+
+	// Incident (1.5.0-alpha.35): a red run from before CI was turned off held the release, and the way out was hours of CI.
+	test("an old red run holds nothing back, and the candidate starts no CI", () => {
+		const w = world();
+		const sha = w.note("tabs");
+		w.green(sha, "failure");
+		w.set((s) => s.ci.unshift({ ...off, head_sha: sha }));
+		const r = w.run("prepare");
+		expect(r.json).toMatchObject({ action: "prepare", version: "1.0.0-alpha.2" });
+		const started = w.state().calls.filter((c) => c.startsWith("workflow run"));
+		expect(started.map((c) => c.split(" ")[2])).toEqual(["release.yml"]);
+	});
+});
+
 describe("prepare", () => {
 	test("builds the release commit off main, without a tag or a push to main, and a rerun reuses it", () => {
 		const w = world();

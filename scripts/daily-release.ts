@@ -76,6 +76,13 @@ interface CiRun {
 	status: string;
 	conclusion: string | null;
 	display_title: string;
+	event?: string;
+}
+/** Whether the maintainer has CI off: the newest run that main started by itself tested nothing. An alpha then asks CI for
+ * nothing and no old verdict holds it back; its proof is the local gate (scripts/checks/proof.ts). */
+function ciIsOff(): boolean {
+	const { workflow_runs } = api<{ workflow_runs: CiRun[] }>("actions/workflows/ci.yml/runs?branch=main&per_page=30");
+	return workflow_runs.find((r) => r.event !== "workflow_dispatch")?.display_title.includes(CI_OFF) ?? false;
 }
 /** The newest finished CI run that says something: not cancelled, not one while CI was off, and not a dispatch that left
  * macOS out. undefined: nothing tested it. */
@@ -135,7 +142,7 @@ async function plan(): Promise<Plan> {
 		return typeof note === "string" || note.areas.some((a) => !NOT_SHIPPED.includes(a));
 	});
 	if (!noticed) return skip("nothing-new", `nothing a person would notice since ${last ?? "the start"}`);
-	if (ciVerdict("branch=main") === "failure") return skip("main-red", "the last finished CI run on main failed");
+	if (ciVerdict("branch=main") === "failure" && !ciIsOff()) return skip("main-red", "the last finished CI run on main failed");
 
 	const cwd = process.cwd();
 	process.chdir(root);
@@ -231,8 +238,8 @@ async function prepare(dry: boolean) {
 			git("push", "--quiet", "origin", `${sha}:refs/heads/${branch}`);
 			return sha;
 		});
-	// The full CI on every OS of exactly the commit that is built; release.yml's gate waits for it.
-	if (ciVerdict(`head_sha=${commit}`) !== "success") gh("workflow", "run", "ci.yml", "--repo", REPO, "--ref", branch);
+	// The full CI on every OS of exactly the commit that is built; release.yml's gate waits for it. Off: nothing runs.
+	if (ciVerdict(`head_sha=${commit}`) !== "success" && !ciIsOff()) gh("workflow", "run", "ci.yml", "--repo", REPO, "--ref", branch);
 	gh("workflow", "run", "release.yml", "--repo", REPO, "--ref", "main", "-f", `tag=${tag}`, "-f", `commit=${commit}`);
 	return { ...p, branch, commit };
 }

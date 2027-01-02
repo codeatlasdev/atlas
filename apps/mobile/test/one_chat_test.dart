@@ -23,6 +23,10 @@ import 'support/scripted_computer.dart';
 
 import 'support/fonts.dart';
 
+import 'package:atlas_mobile/core/wall_clock.dart';
+
+import 'support/wall_clock.dart';
+
 const _mac = MacDevice(nodeId: 'mac-1', name: 'Mac');
 
 Map<String, Object?> _line(int seq, String turn, Map<String, Object?> more) => {
@@ -30,7 +34,7 @@ Map<String, Object?> _line(int seq, String turn, Map<String, Object?> more) => {
   'gen': 1,
   'seq': seq,
   'turn': turn,
-  'ts': DateTime.now().millisecondsSinceEpoch ~/ 1000 - 90 + seq,
+  'ts': wallClock().millisecondsSinceEpoch ~/ 1000 - 90 + seq,
   ...more,
 };
 
@@ -130,6 +134,7 @@ Future<void> _close(WidgetTester t) async {
 }
 
 void main() {
+  fixWallClock();
   setUpAll(loadFonts);
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 

@@ -27,6 +27,10 @@ import 'support/fake_permissions.dart';
 import 'support/fonts.dart';
 import 'support/scripted_computer.dart';
 
+import 'package:atlas_mobile/core/wall_clock.dart';
+
+import 'support/wall_clock.dart';
+
 const _mac = MacDevice(nodeId: 'mac-1', name: 'Mac');
 
 Map<String, Script> _computer({
@@ -108,7 +112,7 @@ Map<String, Script> _chat({
     'asks': asks,
   }),
   'chat_since': (_) {
-    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final now = wallClock().millisecondsSinceEpoch ~/ 1000;
     final lines = [
       if (working || pictures.isNotEmpty)
         {
@@ -207,6 +211,7 @@ class _Files extends AttachPort {
 }
 
 void main() {
+  fixWallClock();
   setUpAll(loadFonts);
 
   for (final (tag, locale) in [

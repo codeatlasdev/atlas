@@ -28,6 +28,7 @@ import 'package:atlas_mobile/features/chat/source.dart';
 import 'package:atlas_mobile/features/chat/sources/crew.dart';
 import 'package:atlas_mobile/features/chat/sources/hostd.dart';
 import 'package:atlas_mobile/features/chat/sources/terminal.dart';
+import 'package:atlas_mobile/core/wall_clock.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen(this.create, {super.key});
@@ -138,7 +139,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               files: files,
               dictated: dictated,
               readOnly: readOnly,
-              at: DateTime.now().millisecondsSinceEpoch,
+              at: wallClock().millisecondsSinceEpoch,
             ),
           ),
         );
@@ -408,7 +409,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         if (e.at case final at? when crewDayOf(at) != day) ...[
           ThreadEntry('day-${day = crewDayOf(at)}', (context) {
             return Text(
-              crewDayLabel(context.l10n, at, DateTime.now()),
+              crewDayLabel(context.l10n, at, wallClock()),
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.labelSmall!
                   .copyWith(color: AtlasColors.of(context).muted),

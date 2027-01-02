@@ -414,6 +414,8 @@ Tapping the icon shows one colour, the app's ground (`AtlasColors.dark.ground`, 
 
 Screenshot tests compare against `apps/mobile/test/goldens/<os>/`: Flutter draws text a few pixels differently on macOS and Linux, so each platform has its own recording and is compared exactly against it (`test/support/per_platform_goldens.dart`). After a visual change, record both: `flutter test --update-goldens` on a Mac writes `macos/`; for `linux/`, push and take the images from the failed CI run's `mobile-golden-failures` artifact (each `<name>_testImage.png` becomes `linux/<name>.png`), or run `--update-goldens` on Linux. A new golden works the same way: a golden missing for the OS the test runs on also leaves the image the run drew in `test/failures/` and fails saying where to copy it. Check that the two sets show the same thing.
 
+A picture never shows the real day: a chat and the demo computer read the time from `wallClock()` (`lib/core/wall_clock.dart`), and a golden test that draws them calls `fixWallClock()` (`test/support/wall_clock.dart`). `TZ=Pacific/Kiritimati flutter test` runs the suite as if it were already tomorrow.
+
 ## End-to-end test (iOS Simulator, Android emulator)
 
 `bun run mobile:e2e` (`scripts/mobile-e2e.ts`) runs `apps/mobile/integration_test/e2e_test.dart` against a real `atlas hostd`: the app pairs over iroh, lists a fixture project, opens it and a service's sheet, the Agents tab, an agent's chat and its terminal, whose replay must arrive. It touches nothing of yours and never shows a window:

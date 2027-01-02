@@ -3,12 +3,13 @@
 //   bun scripts/changelog-lint.ts [path/to/CHANGELOG.md] [--json]
 //
 // Exit 1: an entry written under [Unreleased] (the release writes CHANGELOG.md; a change has its own file), a note that
-// cannot be read, a bad `Try:` line, a command that does not exist, or a `#N` link that points elsewhere. A change to product code with no note is said
+// cannot be read, a bad or missing `Try:` line of a Crew headline or its words in the catalog, a command that does not exist, or a `#N` link that points elsewhere. A change to product code with no note is said
 // and does not fail: a refactor has nothing to tell.
 
 import { dirname, join } from "node:path";
 import { joinNotes, NOTES_DIR, readNotes } from "./changes.ts";
-import { newsProblems } from "./crew-news-data.ts";
+import { readCatalog } from "./crew-news.ts";
+import { catalogProblems, newsProblems, parseNews, withTry } from "./crew-news-data.ts";
 import { resolveBase } from "./lib/base.ts";
 import tree from "../testdata/cli-tree.json";
 
@@ -73,8 +74,9 @@ if (import.meta.main) {
 	const found = [
 		...changelogProblems(text).map((p) => ({ file: path, ...p })),
 		...unreadable.map((p) => ({ file: join(root, p.file), line: 1, message: p.message })),
-		// The Try lines under Crew headlines, in the released sections and in the notes.
-		...newsProblems(joined.text).map((p) => {
+		// The Try lines under Crew headlines, in the released sections and in the notes. What waits for a release must be
+		// complete already, as `bun run release` demands it: 1.5.0-alpha.35 stopped there on eight notes merged long before.
+		...[...newsProblems(joined.text, "Unreleased"), ...catalogProblems(withTry(parseNews(joined.text), "Unreleased"), (await readCatalog(root)).en)].map((p) => {
 			const note = joined.sources.get(p.line);
 			return { file: note ? join(root, note) : path, line: note ? 1 : p.line, message: p.message };
 		}),

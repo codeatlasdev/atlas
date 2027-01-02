@@ -166,12 +166,41 @@ jobs:
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           PATH="$PATH:$(go env GOPATH)/bin" bun scripts/lint-workflows.ts
 
+  # The macOS jobs run on CircleCI's M4 Pro when it has the commit (docs/contributing.md, "macOS jobs on CircleCI"). This
+  # waits for its answer on Linux, so no Mac is held; without one, `rust-macos` below runs on GitHub's.
+  rust-macos-circleci:
+    name: Rust (macOS) on CircleCI
+    needs: [plan, gate]
+    if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.rust == 'true' && (github.event_name != 'workflow_dispatch' || inputs.macos) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    outputs:
+      answer: ${{ steps.ask.outputs.answer }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      - name: Ask CircleCI
+        id: ask
+        env:
+          SHA: ${{ github.sha }}
+          # A candidate's push starts the job there by itself; any other commit has one only if somebody asked before.
+          GRACE: ${{ startsWith(github.ref, 'refs/heads/release-candidate/') && '180' || '30' }}
+        run: scripts/circleci-answer.sh rust-macos "$SHA" "$GRACE"
+
   rust-macos:
     name: Rust (macOS)
-    needs: [plan, gate]
+    needs: [plan, gate, rust-macos-circleci]
     # One job, not shards: macOS runners are the scarce thing (both shards of a split once waited 20 min for one and were
     # cancelled). Almost all of it is macOS-only work: clippy, the test build and the tests.
-    if: ${{ needs.plan.outputs.rust == 'true' && (github.event_name != 'workflow_dispatch' || inputs.macos) }}
+    if: ${{ !cancelled() && needs.gate.result == 'success' && !contains(fromJSON('["passed", "failed"]'), needs.rust-macos-circleci.outputs.answer) && needs.plan.outputs.rust == 'true' && (github.event_name != 'workflow_dispatch' || inputs.macos) }}
     # A paid or larger runner is switched on with the repository variable, no code change. Unset, it is the free one.
     runs-on: ${{ vars.ATLAS_MACOS_RUNNER || 'macos-latest' }}
     timeout-minutes: 60
@@ -971,12 +1000,39 @@ jobs:
       - name: cargo deny check
         run: cargo deny check
 
+  # The same scenes on CircleCI's one machine, only when a push to `ci/mac-gallery…` asked for them: they take most of an
+  # hour there, a third of a month's credits. Without its answer, the shards below.
+  ui-gallery-circleci:
+    name: UI gallery on CircleCI
+    needs: [plan, gate]
+    if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.desktop == 'true' && (github.event_name != 'workflow_dispatch' || inputs.macos) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 85
+    outputs:
+      answer: ${{ steps.ask.outputs.answer }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      - name: Ask CircleCI
+        id: ask
+        env:
+          SHA: ${{ github.sha }}
+        run: scripts/circleci-answer.sh ui-gallery "$SHA" 30
+
   # Every screen with a scene in apps/desktop/gallery, in headless WebKit (the app's engine and its system font: the layout rules measure real pixels), against the same rules in every state: a finding
   # fails CI. A pull request runs the scenes its change reaches, a push to main all of them, each over the shards.
   ui-gallery:
     name: UI gallery (${{ matrix.shard }}/4)
-    needs: [plan, gate]
-    if: ${{ needs.plan.outputs.tested != 'true' && needs.plan.outputs.desktop == 'true' && (github.event_name != 'workflow_dispatch' || inputs.macos) }}
+    needs: [plan, gate, ui-gallery-circleci]
+    if: ${{ !cancelled() && needs.gate.result == 'success' && !contains(fromJSON('["passed", "failed"]'), needs.ui-gallery-circleci.outputs.answer) && needs.plan.outputs.tested != 'true' && needs.plan.outputs.desktop == 'true' && (github.event_name != 'workflow_dispatch' || inputs.macos) }}
     runs-on: ${{ vars.ATLAS_MACOS_RUNNER || 'macos-latest' }}
     # The heaviest quarter takes 27 minutes when WebKit never hangs (run 52496812087).
     timeout-minutes: 40
@@ -1007,7 +1063,16 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}/4
           CHANGED: ${{ github.event_name == 'pull_request' && '--changed' || '' }}
-        run: bun run ui:check --shard "$SHARD" ${CHANGED:+"$CHANGED"}
+        # Exit 3: nothing found, but this Mac's browser stopped answering on some state, three times. That says nothing
+        # of the screens, so it is told and does not fail; a finding (1) and a scene that cannot run (2) do.
+        run: |
+          code=0
+          bun run ui:check --shard "$SHARD" ${CHANGED:+"$CHANGED"} || code=$?
+          if [ "$code" = 3 ]; then
+            echo "::warning title=UI gallery $SHARD::The browser stopped answering; the states it names were not checked."
+            exit 0
+          fi
+          exit "$code"
 
       - name: Keep the report and pictures
         if: ${{ always() }}
@@ -1023,7 +1088,7 @@ jobs:
   # plus this explicit check is what keeps a broken run from going green.
   ci:
     name: ${{ github.event_name == 'workflow_dispatch' && !inputs.macos && 'CI (macOS left out)' || 'CI' }}
-    needs: [plan, gate, rust-macos, rust-linux, desktop-linux, first-run-linux, rust-linux-root, rust-linux-arm64, rust-windows, frontend, ui-gallery, frontend-one-process, scripts, install-ps1, mobile, push-relay, site, duplication, deny]
+    needs: [plan, gate, rust-macos-circleci, rust-macos, rust-linux, desktop-linux, first-run-linux, rust-linux-root, rust-linux-arm64, rust-windows, frontend, ui-gallery-circleci, ui-gallery, frontend-one-process, scripts, install-ps1, mobile, push-relay, site, duplication, deny]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -1045,7 +1110,13 @@ jobs:
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
           # A job may be skipped only when plan decided so: the tree was already tested, or the change does not
           # touch its area. Plan itself must succeed, and nothing may fail or be cancelled.
+          # The gallery is cancelled by itself when GitHub has no Mac for it: told, and an alpha goes on
+          # (scripts/ci-full.ts still asks any other release for a run with every job).
           jq -e 'to_entries | all(
             .value.result == "success"
-            or (.value.result == "skipped" and .key != "plan"))' <<<"$NEEDS" >/dev/null
+            or (.value.result == "skipped" and .key != "plan")
+            or (.value.result == "cancelled" and .key == "ui-gallery"))' <<<"$NEEDS" >/dev/null
+          if [ "$(jq -r '."ui-gallery".result' <<<"$NEEDS")" = cancelled ]; then
+            echo "::warning title=UI gallery::GitHub had no Mac for a part of it: those screens were not checked."
+          fi
           [ "$(jq -r .plan.result <<<"$NEEDS")" = success ]

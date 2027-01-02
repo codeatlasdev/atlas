@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "e302047f464c9b866b4e589731e37a5c1158db24"
+source_sha: "eec7dcb7c828dab3f7e4d89ac63a2981ddca33c6"
 translation: machine
 ---
 
@@ -420,6 +420,21 @@ O que nunca é traduzido: o `--json` e outras saídas de máquina, o MCP, as ski
 O fluxo é definido uma única vez, no [CONTRIBUTING.md](https://github.com/codeatlasdev/atlas/blob/main/CONTRIBUTING.md#pull-request-flow-and-who-merges): branch `type/short-desc` a partir do `main`, um pull request em rascunho, CI verde e duas aprovações de pessoas que não sejam a autora, para contribuidores externos (os mantenedores, o time `atlas-maintainers`, podem fazer merge dos próprios pull requests sem aprovações). Um mantenedor faz o merge (squash) dos pull requests externos, e só mantenedores publicam versões. A governança e o motivo da regra estão no [GOVERNANCE.md](https://github.com/codeatlasdev/atlas/blob/main/GOVERNANCE.md).
 
 Antes de abrir: faça a alteração com os testes e as atualizações de documentação dela, rode `bun run check` e preencha o template, vinculando a issue que ele fecha. Pull requests pequenos e focados são revisados mais rápido que os grandes.
+
+### Jobs de macOS no CircleCI
+
+Os Macs gratuitos do GitHub são escassos, então o M4 Pro do CircleCI faz o trabalho de macOS que não precisa de secret (`.circleci/config.yml`): `rust-macos` e `ui-gallery` do CI, o build iOS para a loja sem assinatura de um pull request (`ios-rehearsal`) e os [binários](release.md#onde-os-binários-do-macos-são-compilados) de uma versão. Um job Linux espera a resposta (`scripts/circleci-answer.sh`). Passou: o Mac do GitHub não é usado. Falhou: a execução falha, com o link. Sem resposta (sem máquina, sem créditos, fora do ar): o mesmo job roda no Mac do GitHub.
+
+O candidato de uma versão inicia sozinho os binários e o `rust-macos`. Para o resto, peça com um push desse commit e só então inicie ou repita a execução do GitHub:
+
+```bash
+git push origin HEAD:refs/heads/ci/mac-tests-<topic>   # rust-macos, before `gh workflow run CI --ref <branch>`
+git push origin HEAD:refs/heads/ci/mac-gallery-<topic> # ui-gallery, only when GitHub has no Mac at all
+git push origin HEAD:refs/heads/ci/mac-ios-<topic>     # the iOS build, then `gh run rerun <run> --failed`
+bun scripts/circleci-mac.ts <full sha> --job rust-macos --grace 0 --json   # 0 passed, 1 failed, 3 no answer
+```
+
+Pedir é de propósito: o plano gratuito tem 30.000 créditos por mês para a organização inteira e um minuto gasta 200, com um Mac por vez. O `rust-macos` leva cerca de 17 minutos (3.400 créditos) e os binários 8 (1.660), então um candidato custa cerca de 5.000; o build iOS leva 7 (1.440); a galeria leva quase uma hora, cerca de 10.000, e por isso fica no GitHub, a não ser que alguém peça. Lá um achado faz o CI falhar; uma parte que ficou sem Mac, ou cujo navegador parou de responder, é só um aviso na execução: rode `bun run ui:check` num Mac para essas telas. O que lê um secret (assinatura, TestFlight) fica no GitHub.
 
 ### Fluxo em lote
 

@@ -26,7 +26,9 @@ const yaml = <T>(f: string) => Bun.YAML.parse(read(f)) as T;
 
 const ci = yaml<{ jobs: Record<string, Job> }>(".github/workflows/ci.yml");
 const jobs = ci.jobs;
-const INFRA = new Set(["plan", "ci"]);
+/** They only wait for what CircleCI's Mac says of the job they are named after. */
+const ASKS = Object.keys(jobs).filter((j) => j.endsWith("-circleci"));
+const INFRA = new Set(["plan", "ci", ...ASKS]);
 /** The cheap first job: it runs on every change and gates its checks step by step. */
 const GATE = "gate";
 /** The gate's checks that run whatever changed. */
@@ -69,7 +71,7 @@ describe("ci.yml and the map list the same jobs", () => {
 	});
 
 	test("the one required check, `CI`, waits for every job", () => {
-		expect([...ci.jobs.ci!.needs!].sort()).toEqual(["plan", ...jobNames].sort());
+		expect([...ci.jobs.ci!.needs!].sort()).toEqual(["plan", ...ASKS, ...jobNames].sort());
 	});
 });
 
@@ -105,7 +107,7 @@ describe("a run that leaves macOS out cannot pass for a full one", () => {
 		// Every job that takes a macOS runner, and no other: they are what such a run is meant to leave alone.
 		const onMac = jobNames.filter((j) => JSON.stringify(jobs[j]).includes("macos-latest"));
 		expect(onMac).toContain("rust-macos");
-		for (const j of onMac) expect(String(jobs[j]!.if)).toContain("(github.event_name != 'workflow_dispatch' || inputs.macos)");
+		for (const j of [...onMac, ...ASKS]) expect(String(jobs[j]!.if)).toContain("(github.event_name != 'workflow_dispatch' || inputs.macos)");
 		for (const j of jobNames.filter((x) => !onMac.includes(x))) expect(String(jobs[j]!.if)).not.toContain("inputs.macos");
 	});
 

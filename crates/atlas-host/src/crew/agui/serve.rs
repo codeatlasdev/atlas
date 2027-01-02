@@ -1545,9 +1545,21 @@ async fn stream_task(
     if !put(&mut sock, head.as_bytes(), write).await {
         return;
     }
+    let dropped = |reason: &str| {
+        hub.crew.audit.record(
+            Some(ctx.crewmate_id),
+            "agui_stream_dropped",
+            json!({"token": ctx.token.prefix, "task_id": task_id, "reason": reason}),
+        );
+    };
     let mut ended = false;
     for (seq, e) in &out {
-        if !live(ctx) || !put(&mut sock, frame(*seq, e).as_bytes(), write).await {
+        if !live(ctx) {
+            dropped("token");
+            return;
+        }
+        if !put(&mut sock, frame(*seq, e).as_bytes(), write).await {
+            dropped("write");
             return;
         }
         ended = terminal(e);
@@ -1565,13 +1577,6 @@ async fn stream_task(
     // A stream does not outlive the longest turn a task may take.
     let ends = tokio::time::sleep(lifetime);
     tokio::pin!(ends);
-    let dropped = |reason: &str| {
-        hub.crew.audit.record(
-            Some(ctx.crewmate_id),
-            "agui_stream_dropped",
-            json!({"token": ctx.token.prefix, "task_id": task_id, "reason": reason}),
-        );
-    };
     let slow = |missed: u64| {
         // Too slow: the stream ends with no terminal event (a truncation, honestly), and says why.
         hub.crew.audit.record(

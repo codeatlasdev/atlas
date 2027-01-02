@@ -1,29 +1,19 @@
 version: 2.1
 
-# CircleCI does one thing for Atlas: it compiles the macOS binaries of a release on an M4 Pro (GitHub's free Mac has 3 cores
-# and is sometimes not there at all). No secret lives here: release.yml downloads the unsigned binaries, signs, notarizes,
-# packs and publishes them, and compiles them itself when this job delivers nothing (docs/release.md, "Where the macOS
-# binaries are compiled"). Everything else is .github/workflows.
+# The Macs of Atlas: an M4 Pro (GitHub's free Mac has 3 cores and is sometimes not there at all). Nothing here has a secret,
+# and GitHub's own Mac does the work whenever a job here has no answer. Everything else is .github/workflows.
+#   macos-binaries  the unsigned binaries of a release; release.yml signs, notarizes and publishes them
+#   rust-macos      ci.yml's job of that name
+#   ui-gallery      ci.yml's job of that name
+#   ios-rehearsal   mobile-release.yml's iOS store build, unsigned
 #
-# It runs for a release tag, for the daily release's candidate and for a rehearsal (`ci/mac-build*`), never for another
-# push: the organization has 30,000 free credits a month for all its projects, and a build takes about 1,660.
+# A release's candidate runs the first two. Anything else runs on request, with a push to a branch named `ci/mac-build*`,
+# `ci/mac-tests*`, `ci/mac-gallery*` or `ci/mac-ios*`, never by itself: the organization has 30,000 free credits a month
+# for all its projects and a minute takes 200 (docs/contributing.md, "macOS jobs on CircleCI").
 
-jobs:
-  macos-binaries:
-    macos:
-      # The Xcode of GitHub's macos-latest (17F113): the SDK a binary is linked with changes how the app looks.
-      xcode: "26.6"
-    resource_class: m4pro.medium
+commands:
+  toolchain:
     steps:
-      # Publishing the daily release's draft creates its tag, on a commit that was compiled as a candidate.
-      - run:
-          name: A published release is not compiled again
-          command: |
-            if [ -n "${CIRCLE_TAG:-}" ] && curl -fsS -o /dev/null "https://api.github.com/repos/$CIRCLE_PROJECT_USERNAME/$CIRCLE_PROJECT_REPONAME/releases/tags/$CIRCLE_TAG"; then
-              echo "$CIRCLE_TAG is already published"
-              circleci-agent step halt
-            fi
-      - checkout
       - run:
           name: Rust and Bun, the versions the repository pins
           command: |
@@ -37,12 +27,76 @@ jobs:
             rustc --version
             bun --version
             xcodebuild -version
+
+executors:
+  mac:
+    macos:
+      # The Xcode of GitHub's macos-latest (17F113): the SDK a binary is linked with changes how the app looks.
+      xcode: "26.6"
+    resource_class: m4pro.medium
+
+jobs:
+  macos-binaries:
+    executor: mac
+    steps:
+      # Publishing the daily release's draft creates its tag, on a commit that was compiled as a candidate.
+      - run:
+          name: A published release is not compiled again
+          command: |
+            if [ -n "${CIRCLE_TAG:-}" ] && curl -fsS -o /dev/null "https://api.github.com/repos/$CIRCLE_PROJECT_USERNAME/$CIRCLE_PROJECT_REPONAME/releases/tags/$CIRCLE_TAG"; then
+              echo "$CIRCLE_TAG is already published"
+              circleci-agent step halt
+            fi
+      - checkout
+      - toolchain
       - run:
           name: Compile
           command: scripts/release-mac-build.sh out
           no_output_timeout: 20m
       - store_artifacts:
           path: out
+
+  rust-macos:
+    executor: mac
+    steps:
+      - checkout
+      - toolchain
+      - run:
+          name: nextest
+          command: curl -fsSL https://get.nexte.st/0.9/mac | tar xz -C "$HOME/.cargo/bin"
+      - run:
+          name: Clippy, tests and doctests
+          command: scripts/mac-ci.sh rust
+          no_output_timeout: 20m
+
+  ui-gallery:
+    executor: mac
+    steps:
+      - checkout
+      - toolchain
+      - run:
+          name: Every scene in WebKit
+          command: scripts/mac-ci.sh gallery
+          no_output_timeout: 20m
+      - store_artifacts:
+          path: apps/desktop/ui-out
+
+  ios-rehearsal:
+    executor: mac
+    steps:
+      - checkout
+      - toolchain
+      - run:
+          name: Flutter, the version of pubspec.yaml
+          command: |
+            version=$(sed -n 's/^  flutter: \([0-9.]*\)$/\1/p' apps/mobile/pubspec.yaml)
+            curl -fsSL -o "$HOME/flutter.zip" "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/flutter_macos_arm64_$version-stable.zip"
+            unzip -q "$HOME/flutter.zip" -d "$HOME"
+            echo 'export PATH="$HOME/flutter/bin:$PATH"' >> "$BASH_ENV"
+      - run:
+          name: Store build, unsigned
+          command: scripts/mac-ci.sh ios
+          no_output_timeout: 20m
 
 workflows:
   macos-release:
@@ -55,3 +109,26 @@ workflows:
               only:
                 - /^release-candidate\/.*/
                 - /^ci\/mac-build.*/
+
+  macos-tests:
+    jobs:
+      - rust-macos:
+          filters:
+            branches:
+              only:
+                - /^release-candidate\/.*/
+                - /^ci\/mac-tests.*/
+
+  gallery:
+    jobs:
+      - ui-gallery:
+          filters:
+            branches:
+              only: /^ci\/mac-gallery.*/
+
+  ios:
+    jobs:
+      - ios-rehearsal:
+          filters:
+            branches:
+              only: /^ci\/mac-ios.*/

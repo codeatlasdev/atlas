@@ -2,6 +2,7 @@ use anyhow::Result;
 
 pub mod affected;
 pub mod agent;
+pub(crate) mod agent_intro;
 pub mod cache;
 pub mod channel;
 pub mod chat;

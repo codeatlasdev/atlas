@@ -15,7 +15,7 @@ use crate::common::*;
 
 const REPLAY: &str = include_str!("../../../atlas-host/src/chat/testdata/replay.mjs");
 const APPROVAL: &str = include_str!("../../../atlas-host/src/chat/testdata/claude-approval.jsonl");
-const NUDGE: &str = "Atlas: a message is waiting for you. Read it with: atlas agent inbox";
+const NUDGE: &str = "Atlas: a message is waiting for you. If it is not shown here, read it with the tool atlas_agent_inbox (or: atlas agent inbox)";
 
 /// The terminal agent: it keeps every line typed into it, and runs the file a line starting with `!` names.
 const AGENT: &str = "echo ready\nwhile IFS= read -r l; do printf '%s\\n' \"$l\" >> \"$1\"; case \"$l\" in '!'*) . \"${l#!}\" ;; esac; done";
@@ -250,6 +250,36 @@ fn id(sent: &(i32, Value)) -> String {
 const A: &str = "work/claude";
 const B: &str = "work/claude-2";
 
+/// Through the command Claude Code runs: the session is told who it is and whom it reaches, and its own `SendMessage`
+/// to one of them is refused with the tool that does it.
+#[tokio::test]
+async fn the_claude_hook_says_whom_an_agent_reaches_and_turns_its_own_messaging_to_atlas() {
+    let rig = Rig::new().await;
+    let (a, _b) = (rig.agent("a").await, rig.agent("b").await);
+    let hook = async |event: &str, input: Value| {
+        let cwd = json!(rig.path("work"));
+        let mut input = input;
+        input["cwd"] = cwd;
+        let script = format!("printf '%s' '{input}' | {BIN} hook claude-code {event}");
+        rig.in_agent(&a, &script).await.1
+    };
+    let started = hook("session-start", json!({"session_id": "a"})).await;
+    assert!(
+        started.contains(&format!("You are the agent \\\"{A}\\\"")) && started.contains(B),
+        "{started}"
+    );
+    assert!(started.contains("atlas_agent_send"), "{started}");
+
+    let send =
+        |to: &str| json!({"tool_name": "SendMessage", "tool_input": {"to": to, "message": "hi"}});
+    let refused = hook("peer-message", send(B)).await;
+    assert!(
+        refused.contains("\"permissionDecision\":\"deny\"") && refused.contains("atlas_agent_send"),
+        "{refused}"
+    );
+    assert_eq!(hook("peer-message", send("researcher")).await.trim(), "");
+}
+
 #[tokio::test]
 async fn a_message_reaches_an_idle_agent_and_one_in_a_turn_and_is_read_only_on_proof() {
     let rig = Rig::new().await;
@@ -406,7 +436,7 @@ async fn a_permission_prompt_a_persons_draft_and_an_ended_session_get_nothing_ty
 }
 
 #[tokio::test]
-async fn the_sender_is_the_process_that_calls_and_the_limits_stop_a_loop() {
+async fn the_sender_is_the_process_that_calls_and_a_repeat_is_slowed_not_refused() {
     let rig = Rig::new().await;
     let (a, b) = (rig.agent("a").await, rig.agent("b").await);
     // Both in a turn: an idle one is typed into, between the commands this test types.
@@ -425,8 +455,13 @@ async fn the_sender_is_the_process_that_calls_and_the_limits_stop_a_loop() {
     let pretend: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(pretend["mail"]["from"], A, "{out}");
 
-    let (_, again) = rig.agent_cli(&a, &format!("send {B} hi")).await;
-    assert_eq!(again["reason"], "repeated", "{again}");
+    let (code, again) = rig.agent_cli(&a, &format!("send {B} hi")).await;
+    assert_eq!(
+        (code, again["slowed_secs"].as_u64()),
+        (0, Some(30)),
+        "{again}"
+    );
+    assert_eq!(again["mail"]["why"], "slowed", "{again}");
     let once = id(&rig
         .agent_cli(&a, &format!("send {B} 'one id' --client-id k1"))
         .await);
@@ -437,22 +472,13 @@ async fn the_sender_is_the_process_that_calls_and_the_limits_stop_a_loop() {
         once
     );
 
-    // Two agents answering each other stop after five replies.
+    // Two agents answer each other for as long as they need.
     let mut last = id(&rig.agent_cli(&a, &format!("send {B} 'round 0'")).await);
-    let mut turns = [&b, &a].into_iter().cycle();
-    for round in 1..=5 {
-        let who = turns.next().unwrap();
+    for (round, who) in [&b, &a].into_iter().cycle().take(8).enumerate() {
         last = id(&rig
             .agent_cli(who, &format!("reply {last} 'round {round}'"))
             .await);
     }
-    let who = turns.next().unwrap();
-    let (code, looped) = rig.agent_cli(who, &format!("reply {last} 'round 6'")).await;
-    assert_eq!(
-        (code, looped["reason"].as_str()),
-        (1, Some("loop")),
-        "{looped}"
-    );
 
     // One that asks cannot write to one that does everything; the other way round works.
     rig.says(

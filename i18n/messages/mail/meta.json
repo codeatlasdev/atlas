@@ -94,9 +94,6 @@
 	},
 	"mail_why_engine": "Why a message was not delivered",
 	"mail_why_failed": "Why a message was not answered",
-	"mail_why_limit": {
-		"description": "Messages between agents"
-	},
 	"mail_why_members": "Why a message was refused",
 	"mail_why_more_power": "Why a message was refused",
 	"mail_why_other": {
@@ -109,10 +106,8 @@
 	"mail_why_quiet": {
 		"description": "Messages between agents"
 	},
-	"mail_why_repeat": {
-		"description": "Messages between agents"
-	},
 	"mail_why_silent": "Why a message waits",
+	"mail_why_slowed": "Why a message between agents waits",
 	"mail_why_taken": "Why a message waits",
 	"mail_why_unknown": "Why a send has no known result",
 	"mail_you": {

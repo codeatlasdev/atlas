@@ -572,7 +572,7 @@ fn answer(hub: &Hub, store: &mut Store, m: &Message, said: &str) {
                 None => State::Waiting,
             },
             reason: None,
-            depth: m.depth.saturating_add(1),
+            not_before: 0,
             nudged: false,
             delivered_at: None,
             read_at: None,

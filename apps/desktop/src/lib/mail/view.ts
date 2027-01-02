@@ -138,10 +138,8 @@ export function whyWords(code: string): string {
 			return m.mail_why_busy();
 		case "ended":
 			return m.mail_why_ended();
-		case "limit":
-			return m.mail_why_limit();
-		case "repeat":
-			return m.mail_why_repeat();
+		case "slowed":
+			return m.mail_why_slowed();
 		case "quiet":
 			return m.mail_why_quiet();
 		case "away":

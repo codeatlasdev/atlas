@@ -5,7 +5,7 @@ use atlas_core::heavy::now_ms;
 use atlas_core::progress::Failure;
 
 use super::directory::{self, Row};
-use super::send::{may_write, quiet_now, receiver};
+use super::send::{hold_back, may_write, quiet_now, receiver};
 use super::store::{Kind, Message, Party, State, Store};
 use super::{Agent, WAITS_MS, crewmates, end, read, refusal};
 use crate::server::Hub;
@@ -146,7 +146,7 @@ pub(crate) fn channel_send(
             name: name.into(),
             key: Some(key.into()),
         };
-        let m = Message {
+        let mut m = Message {
             id: atlas_core::sys::random_hex(4).map_err(|e| Failure::from(e.to_string()))?,
             channel: Some(channel.into()),
             client_id: Some(client_id.into()),
@@ -160,13 +160,16 @@ pub(crate) fn channel_send(
             state: State::Waiting,
             reason: None,
             nudged: false,
-            depth: u8::from(from.is_some()),
+            not_before: 0,
             delivered_at: None,
             read_at: None,
             tries: 0,
             task: None,
             read_only,
         };
+        if from.is_some() {
+            hold_back(store, &mut m, now);
+        }
         let id = m.id.clone();
         store
             .put(m)

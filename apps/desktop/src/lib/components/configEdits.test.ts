@@ -7,6 +7,8 @@ import { until } from "../../../test/until.ts";
 
 const written: string[] = [];
 let refuse = false;
+/** Holds a write until the test lets it finish. */
+let held: Promise<void> | undefined;
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd, args) => {
 		if (cmd === "config_schema") return "{}";
@@ -15,6 +17,7 @@ tauriMock("@tauri-apps/api/core", () => ({
 		if (cmd === "config_write") {
 			if (refuse) throw new Error("disk full");
 			written.push(args.text);
+			await held;
 		}
 		return null;
 	},
@@ -104,4 +107,36 @@ test("Keep writes the edited atlas.yaml and closes; a write that fails leaves th
 	expect(ws.tab(tab.id)).toBeUndefined();
 	await unmount(app);
 	target.remove();
+});
+
+test("what is typed while atlas.yaml is being written is still unsaved", async () => {
+	written.length = 0;
+	refuse = false;
+	let finish;
+	held = new Promise((done) => (finish = done));
+	const tab = ws.openTab("w", { kind: "config", label: "Config" }, leaves(ws.doc.layouts.w)[0]);
+	const target = document.createElement("div");
+	document.body.append(target);
+	const app = flushSync(() => mount(Config, { target, props: { project: { id: "w" }, tabId: tab.id } }));
+	await until(() => target.querySelector(".cm-content"), "the config editor");
+	const view = EditorView.findFromDOM(target.querySelector(".cm-editor"));
+	view.dispatch({ changes: { from: 0, insert: "# saved\n" } });
+	const press = (where, label) =>
+		[...where.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith(label) && !b.disabled);
+	await until(() => press(target, "Save"), "Save on");
+	press(target, "Save").click();
+	const inDialog = () =>
+		document.querySelector("[role=dialog]") && press(document.querySelector("[role=dialog]"), "Save");
+	await until(inDialog, "the review");
+	inDialog().click();
+	await until(() => written.length === 1, "the write");
+	view.dispatch({ changes: { from: 0, insert: "# typed meanwhile\n" } });
+	finish();
+	held = undefined;
+	// The write is over when Save is no longer held by it; with something still unsaved, it is on again.
+	await until(() => press(target, "Save"), "Save on again for what was typed");
+	expect(target.textContent).toContain("● edited");
+	await unmount(app);
+	target.remove();
+	ws.closeTab(tab.id);
 });

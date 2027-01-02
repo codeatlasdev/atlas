@@ -19,6 +19,9 @@ use serde_json::{Value, json};
 use super::computers::OnArg;
 
 const POLL: Duration = Duration::from_millis(200);
+const RETRY: Duration = Duration::from_secs(1);
+/// How long a place may not answer before its clone is given up on.
+const OUTAGE: Duration = Duration::from_secs(120);
 const EXIT_INTERRUPTED: i32 = 130;
 
 #[derive(Debug, Args)]
@@ -112,6 +115,25 @@ fn phase_words(phase: &str) -> String {
     }
 }
 
+/// A folder as the folder it is in and its name.
+fn split(dir: &Path) -> Option<(Option<String>, String)> {
+    // It may be a path of another computer: both separators count.
+    let all = dir.to_string_lossy();
+    let path = all.trim_end_matches(['/', '\\']);
+    let named = |n: &str| !matches!(n, "" | "." | "..");
+    let Some(at) = path.rfind(['/', '\\']) else {
+        return named(path).then(|| (None, path.to_string()));
+    };
+    let (parent, name) = (&path[..at], &path[at + 1..]);
+    // `/shop` is in `/`, and `C:\shop` in `C:\`.
+    let parent = if parent.is_empty() || parent.ends_with(':') {
+        &path[..=at]
+    } else {
+        parent
+    };
+    named(name).then(|| (Some(parent.to_string()), name.to_string()))
+}
+
 impl CloneArgs {
     pub async fn run(self) -> Result<()> {
         let json_output = self.json;
@@ -142,14 +164,12 @@ impl CloneArgs {
                 } else {
                     dir.clone()
                 };
-                args["name"] = dir
-                    .file_name()
-                    .with_context(|| t!("cmd_clone_bad_folder", path = dir.display().to_string()))?
-                    .to_string_lossy()
-                    .into_owned()
-                    .into();
-                if let Some(parent) = dir.parent().filter(|p| !p.as_os_str().is_empty()) {
-                    args["parent"] = parent.to_string_lossy().into_owned().into();
+                let (parent, name) = split(&dir).with_context(|| {
+                    t!("cmd_clone_bad_folder", path = dir.display().to_string())
+                })?;
+                args["name"] = name.into();
+                if let Some(parent) = parent {
+                    args["parent"] = parent.into();
                 }
             }
             None if local => args["parent"] = here.to_string_lossy().into_owned().into(),
@@ -198,7 +218,7 @@ impl CloneArgs {
         }
         let started = client.call("clone_start", request).await?;
         let job = started["job"].as_str().unwrap_or_default().to_string();
-        self.follow(&client, &job, &dest).await?;
+        self.follow(client, &job, &dest).await?;
         let (project, added) =
             registry::edit(|entries| Ok(registry::add(entries, host.as_deref(), &dest)))
                 .map_err(anyhow::Error::msg)?;
@@ -239,14 +259,45 @@ impl CloneArgs {
         Ok(format!("computer:{id}"))
     }
 
+    /// A new connection to the place the clone runs on.
+    async fn again(&self) -> Result<HostClient> {
+        let dir = paths::base();
+        match self.on.on.as_deref() {
+            Some(computer) => atlas_host::client::computer(&dir, "cli", computer).await,
+            None => HostClient::connect_dir(&dir, "cli").await,
+        }
+    }
+
     /// Until the job ends: progress for a person, Ctrl-C cancels and removes what was made.
-    async fn follow(&self, client: &HostClient, job: &str, dest: &str) -> Result<()> {
+    async fn follow(&self, mut client: HostClient, job: &str, dest: &str) -> Result<()> {
         let tty = !self.json && std::io::stderr().is_terminal();
         let mut said = String::new();
         let mut interrupt = std::pin::pin!(tokio::signal::ctrl_c());
         let mut interrupted = false;
+        let mut lost: Option<std::time::Instant> = None;
         loop {
-            let status = client.call("clone_status", json!({"job": job})).await?;
+            let status = match client.call("clone_status", json!({"job": job})).await {
+                Ok(status) => {
+                    lost = None;
+                    status
+                }
+                // A link that drops for a moment: the clone goes on there.
+                Err(e) => {
+                    let unknown = e
+                        .downcast_ref::<Coded>()
+                        .is_some_and(|c| c.code == "clone.unknown_job");
+                    if unknown
+                        || lost.get_or_insert_with(std::time::Instant::now).elapsed() > OUTAGE
+                    {
+                        return Err(e);
+                    }
+                    tokio::time::sleep(RETRY).await;
+                    if let Ok(again) = self.again().await {
+                        client = again;
+                    }
+                    continue;
+                }
+            };
             let phase = status["phase"].as_str().unwrap_or_default();
             match status["state"].as_str() {
                 Some("running") => {}
@@ -343,4 +394,21 @@ async fn local(dir: &Path, exe: &Path) -> Result<HostClient> {
         return Ok(c);
     }
     atlas_host::client::ensure_in(dir, exe, "cli").await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `--on` names a folder of the other computer, which may write its paths the other way.
+    #[test]
+    fn a_folder_of_another_computer_splits_whatever_system_wrote_it() {
+        let split = |s: &str| split(Path::new(s));
+        let of = |p: &str, n: &str| Some((Some(p.to_string()), n.to_string()));
+        assert_eq!(split(r"C:\code\shop"), of(r"C:\code", "shop"));
+        assert_eq!(split(r"C:\shop"), of(r"C:\", "shop"));
+        assert_eq!(split("~/code/shop/"), of("~/code", "shop"));
+        assert_eq!(split("/shop"), of("/", "shop"));
+        assert_eq!(split("shop"), Some((None, "shop".to_string())));
+    }
 }

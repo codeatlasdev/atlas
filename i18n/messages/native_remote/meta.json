@@ -7,7 +7,7 @@
 	"native_remote_lacks_features": "Detail of the Outdated chip of an SSH host (Settings > SSH hosts): connected, but the atlas on the host is older than this app. {features} is the list of capabilities it lacks, as the host names them (mobile, crew), shown as they are.",
 	"native_remote_local_port_failed": "Error when the app cannot bind a free local port to forward a remote port. {error} is the operating system's reason.",
 	"native_remote_no_answer": "Error when an ssh or atlas command against a server (an SSH host, or a crew server check or browsers status) gave no answer before its limit, so the row does not stay on Checking. {target} is the host alias or user@host, {seconds} the limit in seconds.",
-	"native_remote_no_atlas_yaml": "Error of Settings > SSH hosts > Remote project when the folder typed has no atlas.yaml on that host (shown as a toast). {alias} is the SSH host alias and {root} the folder path on it.",
+	"native_remote_no_folder": "Error of Add project on an SSH host when the folder typed is not there (a toast). {alias} is the SSH host alias and {root} the folder path on it.",
 	"native_remote_no_home": "Reconnect error of an SSH host when the home folder of the account on the host came back empty. {alias} is the SSH host alias.",
 	"native_remote_reason_dns": "Start of the reason shown after \"is not reachable:\" when ssh could not resolve the host name, so it reads as a clause and starts lowercase. {detail} is ssh's own text, kept at the end.",
 	"native_remote_reason_down": "Start of the reason shown after \"is not reachable:\" when the connection was refused, had no route or timed out, so it reads as a clause and starts lowercase. {detail} is ssh's own text, kept at the end.",

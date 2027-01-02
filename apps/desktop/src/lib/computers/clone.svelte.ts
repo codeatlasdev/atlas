@@ -42,6 +42,10 @@ interface Status {
 }
 
 const POLL_MS = 250;
+const RETRY_MS = 1000;
+/** How long a place may not answer before its clone is given up on. */
+const OUTAGE_MS = 120_000;
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const PARENT_KEY = "atlas.cloneParent.";
 
 /** The `host` argument of `host_call` for a place; `undefined`: this computer. */
@@ -122,34 +126,52 @@ class Clone {
 	}
 
 	async #follow(p: Place, id: string) {
-		try {
-			for (;;) {
-				const s = await invokeHost<Status>("clone_status", on(p, { job: id }));
-				const j = this.job;
-				if (j?.id !== id) return;
-				if (s.state === "running") {
-					j.phase = s.phase;
-					j.percent = s.percent;
-					await new Promise((done) => setTimeout(done, POLL_MS));
+		let lost: number | undefined;
+		for (;;) {
+			const j = this.job;
+			if (j?.id !== id) return;
+			let s: Status;
+			try {
+				s = await invokeHost<Status>("clone_status", on(p, { job: id }));
+				lost = undefined;
+			} catch (e) {
+				// A link that drops for a moment: the clone goes on there. Given up when the place says it has no such
+				// clone, or has not answered for a while.
+				lost ??= Date.now();
+				if ((e as { code?: string }).code !== "clone.unknown_job" && Date.now() - lost < OUTAGE_MS) {
+					await sleep(RETRY_MS);
 					continue;
 				}
-				if (s.state === "done") {
-					await addCloned(p, j.dest);
-					// The person may be anywhere by now: a clone that ended has no place of its own on screen.
-					if (!computers.addThere) toast.success(m.clone_done({ name: j.name }));
-					computers.addThere = null;
-				} else if (s.state === "failed") {
-					this.failed = cloneError(s.error?.code, j.dest, s.error?.detail);
-					if (!computers.addThere) toast.error(this.failed);
-				}
-				this.job = null;
+				this.#end(errText(e));
 				return;
 			}
-		} catch (e) {
-			this.failed = errText(e);
-			this.job = null;
-			if (!computers.addThere) toast.error(this.failed);
+			if (this.job?.id !== id) return;
+			if (s.state === "running") {
+				j.phase = s.phase;
+				j.percent = s.percent;
+				await sleep(POLL_MS);
+				continue;
+			}
+			if (s.state === "done") {
+				try {
+					await addCloned(p, j.dest);
+				} catch (e) {
+					this.#end(errText(e));
+					return;
+				}
+				// The person may be anywhere by now: a clone that ended has no place of its own on screen.
+				if (!computers.addThere) toast.success(m.clone_done({ name: j.name }));
+				computers.addThere = null;
+				this.job = null;
+			} else this.#end(s.state === "failed" ? cloneError(s.error?.code, j.dest, s.error?.detail) : "");
+			return;
 		}
+	}
+
+	#end(failed: string) {
+		this.failed = failed;
+		this.job = null;
+		if (failed && !computers.addThere) toast.error(failed);
 	}
 }
 

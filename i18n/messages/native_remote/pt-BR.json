@@ -7,7 +7,7 @@
 	"native_remote_lacks_features": "O hostd do atlas nesse host não tem estes recursos: {features}. Atualize o atlas no host e reinicie o hostd dele.",
 	"native_remote_local_port_failed": "Não foi possível reservar uma porta local: {error}",
 	"native_remote_no_answer": "{target} não respondeu em {seconds} s. Verifique se ele está ligado e acessível.",
-	"native_remote_no_atlas_yaml": "Não há atlas.yaml em {alias}:{root}. Escolha a pasta que contém o arquivo.",
+	"native_remote_no_folder": "Não há a pasta {root} em {alias}.",
 	"native_remote_no_home": "Não foi possível ler a pasta pessoal em {alias}. Verifique se você consegue entrar nele com ssh.",
 	"native_remote_reason_dns": "o nome do servidor não resolve. {detail}",
 	"native_remote_reason_down": "o servidor não responde. Verifique se ele está ligado. {detail}",

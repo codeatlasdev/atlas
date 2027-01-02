@@ -339,3 +339,100 @@ async fn before_anything_is_typed_a_folder_to_clone_into_is_offered() {
         .unwrap();
     assert!(Path::new(v["parent"].as_str().unwrap()).is_absolute());
 }
+
+/// hostd exits when idle and is replaced by an upgrade: neither may happen under a clone.
+#[tokio::test]
+async fn a_running_clone_keeps_hostd_busy_and_is_not_upgraded_away() {
+    let rig = Rig::new();
+    let (url, _heard) = server(None);
+    let job = rig.start(&url).await.unwrap();
+    assert_eq!(
+        rig.hub.activity().0,
+        1,
+        "the idle exit sees nothing running"
+    );
+    #[cfg(unix)]
+    {
+        let refused =
+            crate::upgrade::run(&rig.hub, std::env::current_exe().unwrap().to_str().unwrap())
+                .await
+                .unwrap_err()
+                .to_string();
+        assert!(refused.contains("clone"), "{refused}");
+        assert_eq!(
+            rig.left_in_work().len(),
+            1,
+            "its folder is still being written"
+        );
+    }
+    rig.call("clone_cancel", json!({"job": job})).await.unwrap();
+    rig.ended(&job).await;
+    assert_eq!(rig.hub.activity().0, 0);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_link_at_the_destination_is_the_persons_and_stays() {
+    let rig = Rig::new();
+    let empty = rig.dir.path().join("elsewhere");
+    std::fs::create_dir_all(&empty).unwrap();
+    std::fs::create_dir_all(rig.dir.path().join("work")).unwrap();
+    std::os::unix::fs::symlink(&empty, rig.dir.path().join("work/shop")).unwrap();
+    assert_eq!(rig.start(&rig.remote()).await.unwrap_err(), EXISTS);
+    assert!(
+        rig.dir
+            .path()
+            .join("work/shop")
+            .symlink_metadata()
+            .unwrap()
+            .is_symlink()
+    );
+}
+
+#[test]
+fn a_secret_hidden_elsewhere_in_the_address_is_refused_too() {
+    for source in [
+        "me:glpat-secretsecret@host.example:owner/repo.git",
+        "https://gitlab.example/a/b.git?private_token=glpat-secretsecret",
+        "https://host.example/a/b.git#token=secretsecret",
+        "https://ghr_secretsecret@host.example/a/b.git",
+        "https://sk-secretsecretsecret@host.example/a/b.git",
+    ] {
+        let Err(Failure::Coded(c)) = parse(source, false) else {
+            panic!("accepted {source}");
+        };
+        assert_eq!(c.code, SECRET_IN_URL, "{source}");
+    }
+}
+
+#[test]
+fn what_a_server_writes_is_bounded_and_carries_no_escape() {
+    let progress = Mutex::new(Progress {
+        state: "running",
+        phase: "connect",
+        percent: None,
+        error: None,
+    });
+    let mut said = Said::default();
+    said.feed(&vec![b'a'; 1 << 20], &progress);
+    assert_eq!(said.pending.len(), LINE_MAX);
+    said.feed(
+        b"\n\x1b]0;owned\x07fatal: no\nReceiving objects:  45% (9/20)\r",
+        &progress,
+    );
+    assert_eq!(said.lines[1], "]0;ownedfatal: no");
+    assert_eq!(progress.lock().percent, Some(45));
+}
+
+#[test]
+fn ssh_never_asks_unless_the_person_chose_their_own() {
+    let env = |own| {
+        let cmd = git_command(Path::new("git"), "u", Path::new("d"), own);
+        cmd.as_std()
+            .get_envs()
+            .find(|(k, _)| *k == "GIT_SSH_COMMAND")
+            .and_then(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()))
+    };
+    assert_eq!(env(false).as_deref(), Some("ssh -o BatchMode=yes"));
+    assert_ne!(env(true).as_deref(), Some("ssh -o BatchMode=yes"));
+}

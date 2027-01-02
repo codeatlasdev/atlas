@@ -133,6 +133,13 @@ pub(crate) async fn into_new_login(hub: &Hub) -> Result<Value, String> {
 
 #[cfg(unix)]
 async fn replace(hub: &Hub, exe: &Path, new_login: bool) -> Result<Value, String> {
+    // The exit after a hand-over runs no destructor: git would live on and its folder stay behind.
+    if hub.clones.running() > 0 {
+        // i18n-ignore: the detail of the coded `hostd.upgrade_failed`, and logs
+        return Err(
+            "a clone is running; the old host keeps running: update when it ends or stop it".into(),
+        );
+    }
     if !exe.is_file() {
         return Err(format!("{} is not a file", exe.display()));
     }

@@ -198,10 +198,12 @@
 	async function save() {
 		diffOpen = false;
 		saving = true;
-		const ok = await store.run("save", () => api.configWrite(project.id, doc.text).then(() => true));
+		// What is typed while it writes is not on disk yet.
+		const text = doc.text;
+		const ok = await store.run("save", () => api.configWrite(project.id, text).then(() => true));
 		saving = false;
 		if (!ok) return;
-		doc.disk = doc.text;
+		doc.disk = text;
 		externalChange = false;
 		savedOnce = true;
 		said(m.settings_general_config_saved(), "saved");

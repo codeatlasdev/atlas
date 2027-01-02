@@ -186,24 +186,26 @@ fn redact_line(line: &str, names: &[&str]) -> String {
     out
 }
 
+/// How well-known tokens and keys begin.
+pub const TOKEN_PREFIXES: &[&str] = &[
+    "ghp_",
+    "gho_",
+    "ghu_",
+    "ghs_",
+    "ghr_",
+    "github_pat_",
+    "sk-",
+    "xoxb-",
+    "xoxp-",
+    "AKIA",
+    "glpat-",
+    "npm_",
+    "pk_live_",
+    "sk_live_",
+];
+
 /// Well-known token shapes and any long hex/base64-looking run, wherever they appear.
 fn redact_tokens(s: &str) -> String {
-    const PREFIXES: &[&str] = &[
-        "ghp_",
-        "gho_",
-        "ghu_",
-        "ghs_",
-        "ghr_",
-        "github_pat_",
-        "sk-",
-        "xoxb-",
-        "xoxp-",
-        "AKIA",
-        "glpat-",
-        "npm_",
-        "pk_live_",
-        "sk_live_",
-    ];
     let mut out = String::with_capacity(s.len());
     for (n, word) in s
         .split_inclusive(|c: char| c.is_whitespace() || "\"'(),;<>[]{}=:".contains(c))
@@ -213,7 +215,7 @@ fn redact_tokens(s: &str) -> String {
         let trimmed =
             word.trim_end_matches(|c: char| c.is_whitespace() || "\"'(),;<>[]{}=:".contains(c));
         let tail = &word[trimmed.len()..];
-        let secret = PREFIXES
+        let secret = TOKEN_PREFIXES
             .iter()
             .any(|p| trimmed.starts_with(p) && trimmed.len() >= p.len() + 8)
             || is_long_secretish(trimmed);

@@ -396,7 +396,25 @@ pub async fn ssh_test(alias: String) -> Result<Value, String> {
     Ok(json!({"home": l.next(), "arch": l.next(), "os": l.next(), "atlas": l.next()}))
 }
 
-/// Register a checkout that lives on `alias` (must contain atlas.yaml).
+/// Whether `root` on the host of `client` can be a project.
+async fn remote_folder(
+    client: &atlas_host::HostClient,
+    alias: &str,
+    root: &str,
+) -> Result<(), String> {
+    // Nothing here reads a remote `atlas.yaml`: as on this computer, a folder is a project. A link may be one.
+    let there = client.call("fs_stat", json!({"path": root})).await;
+    if !there.is_ok_and(|s| s["kind"] != "file") {
+        return Err(atlas_i18n::t!(
+            "native_remote_no_folder",
+            alias = alias,
+            root = root
+        ));
+    }
+    Ok(())
+}
+
+/// Register a checkout that lives on `alias`: any folder there.
 #[tauri::command]
 pub async fn projects_add_remote(
     app: AppHandle,
@@ -406,13 +424,7 @@ pub async fn projects_add_remote(
 ) -> Result<String, String> {
     let host = host_id(&alias);
     let root = root.trim_end_matches('/').to_string();
-    if !hub.exists(&host, &format!("{root}/atlas.yaml")).await {
-        return Err(atlas_i18n::t!(
-            "native_remote_no_atlas_yaml",
-            alias = &alias,
-            root = &root
-        ));
-    }
+    remote_folder(&hub.client(&host).await?, &alias, &root).await?;
     let id = crate::registry::id_for_host(Some(&host), std::path::Path::new(&root));
     let fresh = crate::registry::edit(|entries| {
         if entries.iter().any(|e| e.id == id) {
@@ -713,5 +725,23 @@ mod forward_tests {
         assert_eq!(live_forward(&mut forwards, "devbox", 3000), None);
         assert_eq!(forwards.len(), 1, "the dead forward is dropped");
         assert_eq!(live_forward(&mut forwards, "devbox", 4000), Some(42000));
+    }
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+
+    /// A repository cloned on a server has no `atlas.yaml`: it is a project all the same, as on this computer.
+    #[tokio::test]
+    async fn a_folder_without_atlas_yaml_is_a_project_and_a_file_or_nothing_is_not() {
+        let (tmp, client) = crate::test_hostd::real_hostd().await;
+        let repo = tmp.path().join("shop");
+        std::fs::create_dir(&repo).unwrap();
+        std::fs::write(tmp.path().join("notes"), "x").unwrap();
+        let at = |name: &str| tmp.path().join(name).to_string_lossy().into_owned();
+        assert_eq!(remote_folder(&client, "box", &at("shop")).await, Ok(()));
+        assert!(remote_folder(&client, "box", &at("notes")).await.is_err());
+        assert!(remote_folder(&client, "box", &at("nothing")).await.is_err());
     }
 }

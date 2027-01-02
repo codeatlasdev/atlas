@@ -128,10 +128,18 @@ fn fail(code: &'static str, args: Value, why: impl Into<String>) -> Failure {
 
 /// A word that reads as a token, so it is not an ordinary user name.
 fn looks_secret(user: &str) -> bool {
-    ["ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "glpat-"]
+    atlas_core::redact::TOKEN_PREFIXES
         .iter()
         .any(|p| user.starts_with(p))
         || user.len() >= 40
+}
+
+fn secret() -> Failure {
+    fail(
+        SECRET_IN_URL,
+        json!({}),
+        "the address carries a password or a token; remove it, git uses your own credentials",
+    )
 }
 
 fn word(s: &str) -> bool {
@@ -208,11 +216,7 @@ pub fn parse(input: &str, ssh: bool) -> Result<Source, Failure> {
         if let Some(user) = user {
             let web = matches!(scheme, "https" | "http");
             if user.contains(':') || (web && looks_secret(user)) {
-                return Err(fail(
-                    SECRET_IN_URL,
-                    json!({}),
-                    "the address carries a password or a token; remove it, git uses your own credentials",
-                ));
+                return Err(secret());
             }
             if user.starts_with('-') {
                 return Err(bad());
@@ -227,6 +231,10 @@ pub fn parse(input: &str, ssh: bool) -> Result<Source, Failure> {
                 .zip(repo)
                 .and_then(|(o, r)| github(o, r, false))
                 .ok_or_else(bad);
+        }
+        // A query or a fragment is where a token goes (`?private_token=`), and no git address needs one.
+        if scheme != "file" && path.contains(['?', '#']) {
+            return Err(secret());
         }
         let name = name_of(path).ok_or_else(bad)?;
         return Ok(Source {
@@ -244,6 +252,10 @@ pub fn parse(input: &str, ssh: bool) -> Result<Source, Failure> {
     }
     // `[user@]host:path`. `helper::address` runs a program of git's choosing.
     if let Some((head, path)) = text.split_once(':') {
+        // `me:token@host:path` reads as the host `me`.
+        if path.contains('@') {
+            return Err(secret());
+        }
         let (user, host) = head
             .rsplit_once('@')
             .map_or((None, head), |(u, h)| (Some(u), h));
@@ -325,7 +337,9 @@ struct Plan {
 }
 
 fn empty_dir(path: &Path) -> bool {
-    std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_none())
+    // Really there (no link or junction to one) and holding nothing: a clone may take its place.
+    path.symlink_metadata().is_ok_and(|m| m.is_dir())
+        && std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_none())
 }
 
 fn plan(
@@ -428,6 +442,23 @@ impl Jobs {
             .ok_or_else(|| fail(UNKNOWN_JOB, json!({"job": id}), format!("no clone {id}")))
     }
 
+    pub(crate) fn running(&self) -> usize {
+        self.0.lock().iter().filter(|j| j.running()).count()
+    }
+
+    /// hostd is going: end every clone and wait, briefly, for each to remove what it made.
+    pub(crate) async fn stop(&self) {
+        for job in self.0.lock().iter().filter(|j| j.running()) {
+            job.cancel.notify_one();
+        }
+        let _ = tokio::time::timeout(Duration::from_secs(10), async {
+            while self.running() > 0 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await;
+    }
+
     fn add(&self, job: Arc<Job>) {
         let mut jobs = self.0.lock();
         let mut ended = jobs.iter().filter(|j| !j.running()).count();
@@ -462,12 +493,17 @@ impl Staging {
         self.0.as_deref().expect("still staged")
     }
 
-    /// Into `dest`, which is free or an empty folder (`rmdir` refuses anything else).
+    /// Into `dest`, which is free or an empty folder. Unix renames over an empty folder and over nothing else; Windows
+    /// needs it gone first, and it comes back when the rename fails.
     fn place(mut self, dest: &Path) -> std::io::Result<()> {
-        if empty_dir(dest) {
-            std::fs::remove_dir(dest)?;
+        #[cfg(windows)]
+        let emptied = empty_dir(dest) && std::fs::remove_dir(dest).is_ok();
+        let renamed = std::fs::rename(self.path(), dest);
+        #[cfg(windows)]
+        if renamed.is_err() && emptied {
+            let _ = std::fs::create_dir(dest);
         }
-        std::fs::rename(self.path(), dest)?;
+        renamed?;
         self.0 = None;
         Ok(())
     }
@@ -554,8 +590,68 @@ fn progress_of(line: &str) -> Option<(&'static str, Option<u8>)> {
     Some((phase, percent.map(|p| p.min(100))))
 }
 
-fn git_command(url: &str, into: &Path) -> tokio::process::Command {
-    let git = atlas_core::login_env::which("git").unwrap_or_else(|| "git".into());
+/// The longest line kept of what git, and through ssh the server, writes: a server decides those bytes.
+const LINE_MAX: usize = 8 * 1024;
+const LINES_KEPT: usize = 12;
+
+/// The stderr of a clone: progress as it comes, and the last lines that are something else.
+#[derive(Default)]
+struct Said {
+    pending: Vec<u8>,
+    lines: Vec<String>,
+}
+
+impl Said {
+    fn feed(&mut self, bytes: &[u8], progress: &Mutex<Progress>) {
+        for &byte in bytes {
+            if byte == b'\r' || byte == b'\n' {
+                self.end_line(progress);
+            } else if self.pending.len() < LINE_MAX {
+                self.pending.push(byte);
+            }
+        }
+    }
+
+    fn end_line(&mut self, progress: &Mutex<Progress>) {
+        // No escape a server writes reaches a person's terminal.
+        let line: String = String::from_utf8_lossy(&self.pending)
+            .chars()
+            .filter(|c| !c.is_control() || *c == '\t')
+            .collect();
+        self.pending.clear();
+        if let Some((phase, percent)) = progress_of(&line) {
+            let mut p = progress.lock();
+            p.phase = phase;
+            p.percent = percent;
+        } else if !line.trim().is_empty() && !line.starts_with("Cloning into") {
+            if self.lines.len() == LINES_KEPT {
+                self.lines.remove(0);
+            }
+            self.lines.push(line);
+        }
+    }
+}
+
+/// Whether the person chose how git runs ssh. When not, ssh is told never to ask: nobody is there to answer.
+async fn ssh_is_theirs(git: &Path) -> bool {
+    let vars = atlas_core::login_env::vars();
+    let named = |k: &str| std::env::var_os(k).is_some() || vars.iter().any(|(n, _)| n == k);
+    if named("GIT_SSH_COMMAND") || named("GIT_SSH") {
+        return true;
+    }
+    let mut cmd = tokio::process::Command::new(git);
+    cmd.no_window()
+        .envs(vars.iter().cloned())
+        .args(["config", "--get", "core.sshCommand"]);
+    #[cfg(test)]
+    cmd.env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1");
+    crate::crew::proc::run_bounded(&mut cmd, "git config", Duration::from_secs(10))
+        .await
+        .is_ok_and(|o| o.status.success())
+}
+
+fn git_command(git: &Path, url: &str, into: &Path, own_ssh: bool) -> tokio::process::Command {
     // tree-access: the person's own clone, into a folder hostd just made for them
     let mut cmd = tokio::process::Command::new(git);
     cmd.no_window()
@@ -580,8 +676,12 @@ fn git_command(url: &str, into: &Path) -> tokio::process::Command {
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    // ssh reads `/dev/tty` whatever git is told. In a session of its own there is none, and git leads its group.
     #[cfg(unix)]
-    cmd.process_group(0);
+    atlas_core::sys::detach_tokio(&mut cmd);
+    if !own_ssh {
+        cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+    }
     #[cfg(test)]
     cmd.env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1");
@@ -606,7 +706,9 @@ enum Ended {
 }
 
 async fn run_git(job: &Job, url: &str, into: &Path) -> Ended {
-    let mut child = match git_command(url, into).spawn() {
+    let git = atlas_core::login_env::which("git").unwrap_or_else(|| "git".into());
+    let own_ssh = ssh_is_theirs(&git).await;
+    let mut child = match git_command(&git, url, into, own_ssh).spawn() {
         Ok(c) => c,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Ended::Failed(NO_GIT, "git is not installed".into());
@@ -615,41 +717,19 @@ async fn run_git(job: &Job, url: &str, into: &Path) -> Ended {
     };
     let mut tree = Tree(child.id());
     let mut stderr = child.stderr.take().expect("stderr is piped");
-    // The last lines that are not progress: what went wrong.
-    let mut said: Vec<String> = Vec::new();
-    let mut pending: Vec<u8> = Vec::new();
+    let mut said = Said::default();
     let mut chunk = [0u8; 4096];
     let cancelled = loop {
         let read = tokio::select! {
             () = job.cancel.notified() => break true,
             read = stderr.read(&mut chunk) => read,
         };
-        let n = match read {
+        match read {
             Ok(0) | Err(_) => break false,
-            Ok(n) => n,
-        };
-        for &byte in &chunk[..n] {
-            if byte != b'\r' && byte != b'\n' {
-                pending.push(byte);
-                continue;
-            }
-            let line = String::from_utf8_lossy(&pending).into_owned();
-            pending.clear();
-            if let Some((phase, percent)) = progress_of(&line) {
-                let mut p = job.progress.lock();
-                p.phase = phase;
-                p.percent = percent;
-            } else if !line.trim().is_empty() && !line.starts_with("Cloning into") {
-                if said.len() == 12 {
-                    said.remove(0);
-                }
-                said.push(line);
-            }
+            Ok(n) => said.feed(&chunk[..n], &job.progress),
         }
     };
-    if !pending.is_empty() {
-        said.push(String::from_utf8_lossy(&pending).into_owned());
-    }
+    said.end_line(&job.progress);
     if cancelled {
         drop(tree);
         let _ = child.wait().await;
@@ -661,7 +741,7 @@ async fn run_git(job: &Job, url: &str, into: &Path) -> Ended {
     match status {
         Ok(s) if s.success() => Ended::Done,
         _ => {
-            let said = atlas_core::redact::redact(&said.join("\n"));
+            let said = atlas_core::redact::redact(&said.lines.join("\n"));
             Ended::Failed(classify(&said), said)
         }
     }
@@ -671,7 +751,15 @@ async fn run(job: Arc<Job>, url: String, staging: Staging) {
     let ended = match run_git(&job, &url, staging.path()).await {
         Ended::Done => match staging.place(&job.dest) {
             Ok(()) => Ended::Done,
-            Err(e) => Ended::Failed(EXISTS, e.to_string()),
+            Err(e) => {
+                let taken = job.dest.symlink_metadata().is_ok() && !empty_dir(&job.dest);
+                let code = match e.kind() {
+                    _ if taken => EXISTS,
+                    std::io::ErrorKind::PermissionDenied => DENIED,
+                    _ => FAILED,
+                };
+                Ended::Failed(code, e.to_string())
+            }
         },
         other => {
             // A large half clone takes a while to remove: off the async threads, and before the job says it ended.
@@ -865,6 +953,10 @@ pub(crate) async fn handle(hub: &Hub, cmd: Cmd, origin: &str) -> Result<Value, F
             name,
         } => {
             let p = planned(hub, source, parent, name).await?;
+            if hub.handing.load(Ordering::SeqCst) {
+                let why = "Atlas is updating: try again";
+                return Err(fail(FAILED, json!({"detail": why}), why));
+            }
             start(&hub.clones, p)?
         }
         Cmd::CloneStatus { job } => hub.clones.find(&job)?.wire(),

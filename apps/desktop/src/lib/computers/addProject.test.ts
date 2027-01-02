@@ -11,7 +11,10 @@ let host = {};
 tauriMock("@tauri-apps/api/core", () => ({
 	invoke: async (cmd, args) => {
 		calls.push([cmd, args]);
-		if (cmd === "host_call") return structuredClone(host[args.cmd] ?? {});
+		if (cmd === "host_call") {
+			const answer = host[args.cmd] ?? {};
+			return structuredClone(typeof answer === "function" ? answer() : answer);
+		}
 		if (cmd === "settings_get") return settings;
 		if (cmd === "plugin:dialog|open") return null;
 		return cmd === "computers_list" || cmd === "projects_list" ? [] : {};
@@ -153,4 +156,24 @@ test("with nothing remembered the folder is filled, and one press clones", async
 	await until(() => button("Clone") && !button("Clone").disabled, "the button");
 	button("Clone").click();
 	await until(() => calls.some(([, a]) => a?.cmd === "clone_start"), "the clone");
+});
+
+/** A link to another computer drops for a moment: the clone goes on there, so it is still followed here. */
+test("one failed status call does not abandon a running clone", async () => {
+	let asked = 0;
+	await cloneStep({
+		clone_plan: { url: "u", name: "web", parent: "/p", dest: "/p/web", taken: false, existing: [] },
+		clone_start: { job: "j1", dest: "/p/web" },
+		clone_status: () => {
+			if (++asked === 1) throw new Error("the link dropped");
+			return { state: "running", phase: "receive", percent: 70 };
+		},
+	});
+	button("acme/web").click();
+	await until(() => document.body.textContent.includes("/p/web"), "where it would go");
+	button("Clone").click();
+	await until(() => document.body.textContent.includes("Receiving files… 70%"), "the progress again");
+	host.clone_status = { state: "cancelled", phase: "receive" };
+	button("Stop cloning").click();
+	await until(() => !clone.job, "the end");
 });

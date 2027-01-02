@@ -7,7 +7,7 @@
 	"native_remote_lacks_features": "Its atlas hostd lacks {features}. Update atlas on the host and restart its hostd.",
 	"native_remote_local_port_failed": "Could not reserve a local port: {error}",
 	"native_remote_no_answer": "{target} did not answer in {seconds} s. Check that it is powered on and reachable.",
-	"native_remote_no_atlas_yaml": "No atlas.yaml in {alias}:{root}. Choose the folder that contains it.",
+	"native_remote_no_folder": "No folder {root} on {alias}.",
 	"native_remote_no_home": "Could not read the home folder on {alias}. Check that you can sign in to it with ssh.",
 	"native_remote_reason_dns": "the server name does not resolve. {detail}",
 	"native_remote_reason_down": "the server does not answer. Check that it is powered on. {detail}",

@@ -344,7 +344,7 @@ impl Hub {
             .filter(|s| s.exited().is_none())
             .count();
         (
-            live + self.chat.running(),
+            live + self.chat.running() + self.clones.running(),
             self.subscribers.lock().len(),
             self.mobile.paired_count(),
         )
@@ -1183,7 +1183,7 @@ pub async fn serve_with(dir: &Path, opts: ServeOpts) -> Result<()> {
     }
     hub.crew.agui.flush();
     // Side by side: telling the phones must not delay ending the terminals.
-    tokio::join!(hub.mobile.close(), hub.kill_all());
+    tokio::join!(hub.mobile.close(), hub.kill_all(), hub.clones.stop());
     daemon::ended(&care, dir, &registry);
     held.quit(care.report().login_ended);
     let _ = ipc::remove_stale(&sock);

@@ -1,7 +1,7 @@
 ---
 title: "O site"
 source: site.md
-source_sha: "9448fdee2f3370787231d451cdbb972f6a2fba0a"
+source_sha: "ac503622426a8877a087e92e26dfa9acae81d2f2"
 translation: machine
 ---
 
@@ -12,16 +12,18 @@ O `site/` é um site estático em Astro 7 + Svelte 5, servido em https://atlas.c
 ```bash
 cd site
 bun install
-../scripts/fetch-media.ts               # uma vez só: o filme e os loops não estão no git (veja abaixo)
+../scripts/fetch-media.ts               # uma vez só: o filme não está no git (veja abaixo)
 bun run dev                            # http://localhost:4321
 bun run build                          # site estático em site/dist
 ```
 
 ## A mídia não está no git
 
-O filme, os loops e as imagens estáticas maiores (`site/public/media/*.mp4`, `*.webm` e `demo.gif`) somam cerca de 40 MB e não estão no git. O `site/public/media/manifest.json` lista cada arquivo de mídia com o hash, e o `bun scripts/fetch-media.ts` busca os que faltam ou estão diferentes: em `MEDIA_BASE_URL` quando definida, no site no ar e depois em um deploy fixo do Pages que tem todos. Nada que não confira com o manifesto é gravado. Os pôsteres e as imagens estáticas ficam no git (todos com cerca de 330 KB ou menos). A mídia é gerada a partir de código pelo studio em `studio/` (`bun studio render` / `publish`; veja [Contribuir](contributing.md#fazer-vídeos)).
+O filme e a gravação do terminal (`site/public/media/*.mp4`, `*.webm` e `demo.gif`) somam cerca de 30 MB e não estão no git. O `site/public/media/manifest.json` lista cada arquivo de mídia com o hash, e o `bun scripts/fetch-media.ts` busca os que faltam ou estão diferentes: em `MEDIA_BASE_URL` quando definida, no site no ar e depois em um deploy fixo do Pages que tem todos. Nada que não confira com o manifesto é gravado. Os pôsteres e as imagens estáticas ficam no git (todos com cerca de 330 KB ou menos). A mídia é gerada a partir de código pelo studio em `studio/` (`bun studio render` / `publish`; veja [Contribuir](contributing.md#fazer-vídeos)).
 
 Rode-o antes de `bun run build` em qualquer máquina que não tenha os arquivos. O deploy se recusa a continuar sem eles.
+
+Os prints e o filme mostram o app real sobre um projeto de exemplo, nos dois idiomas. O `bun run site:shots` desenha tudo em WebKit sem janela, sem abrir nada na sua tela (cerca de um minuto); `bun studio render tour` e `bun studio publish tour` fazem o filme. Veja [site/README.md](https://github.com/codeatlasdev/atlas/blob/main/site/README.md#screenshots-and-film).
 
 ## Idiomas
 
@@ -35,7 +37,7 @@ O idioma de quem visita é decidido na borda (`site/functions/_lib/locale.ts`), 
 
 - A Content-Security-Policy em `site/public/_headers` só permite recursos de mesma origem: sem fontes, scripts, analytics ou embeds externos. Mantenha tudo hospedado por nós.
 - O Cloudflare Pages concatena as regras `_headers` que casam, então um header definido em `/*` não pode ser sobrescrito em um subcaminho; defina `Cache-Control` só em caminhos específicos.
-- `prefers-reduced-motion`: sem rolagem suave, sem ScrollTrigger, sem autoplay de vídeo. Sem JavaScript, a página é HTML estático completo.
+- `prefers-reduced-motion`: nada se move e nenhum vídeo toca sozinho. Sem JavaScript, a página é HTML estático completo.
 
 ## Busca, imagens de compartilhamento e agentes (SEO, OG, AX)
 

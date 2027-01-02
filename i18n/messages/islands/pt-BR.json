@@ -1,6 +1,6 @@
 {
 	"islands_film_dialog_close_the_film": "Fechar o filme",
-	"islands_film_dialog_play_the_film": "Assistir ao filme",
+	"islands_film_dialog_play_the_film": "Deixa a Lia explicar",
 	"islands_film_dialog_rotate_hint": "Veja na horizontal: gire o celular e toque em tela cheia.",
 	"islands_film_dialog_with_sound": "com som",
 	"islands_film_duration": [
@@ -32,7 +32,7 @@
 			}
 		}
 	],
-	"islands_film_label": "Filme do produto Atlas, {duration}",
+	"islands_film_label": "A Lia explica o Atlas, {duration}",
 	"islands_film_player_back_5_seconds": "Voltar 5 segundos",
 	"islands_film_player_captions": "Legendas",
 	"islands_film_player_captions_off": "Legendas desativadas",
@@ -44,7 +44,6 @@
 	"islands_film_player_controls": "Controles",
 	"islands_film_player_end_install": "Instale com uma linha de comando ou baixe o instalador para a sua plataforma.",
 	"islands_film_player_end_title": "Era só isso.",
-	"islands_film_player_english": "Inglês",
 	"islands_film_player_exit_full_screen": "Sair da tela cheia",
 	"islands_film_player_forward_5_seconds": "Avançar 5 segundos",
 	"islands_film_player_full_screen": "Tela cheia",
@@ -86,32 +85,6 @@
 	"islands_share_link_send_me_the_link": "Receber o link",
 	"islands_share_link_share_text": "Baixe o Atlas no seu computador",
 	"islands_share_link_share_the_link": "Compartilhar o link",
-	"islands_stack_visualizer_after": "depois de {service}: {condition}",
-	"islands_stack_visualizer_docker_compose_up_waited_on": "docker compose up, o Atlas espera",
-	"islands_stack_visualizer_editor_hint": "Edite aqui. Mude um depends_on.",
-	"islands_stack_visualizer_editor_label": "Exemplo de atlas.yaml. Edite para ver a ordem de início mudar.",
-	"islands_stack_visualizer_no_port": "sem porta",
-	"islands_stack_visualizer_runs_once": "roda uma vez, deve sair com 0",
-	"islands_stack_visualizer_start_order_blocked": "Ordem de início, bloqueada",
-	"islands_stack_visualizer_start_order_waves": [
-		{
-			"declarations": [
-				"input count",
-				"local countExact = count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countExact",
-				"countPlural"
-			],
-			"match": {
-				"countExact=0, countPlural=*": "Ordem de início, nenhuma etapa",
-				"countExact=*, countPlural=one": "Ordem de início, {count} etapa",
-				"countExact=*, countPlural=*": "Ordem de início, {count} etapas"
-			}
-		}
-	],
-	"islands_stack_visualizer_unknown_dependency": "{service} depende de um serviço que não existe: \"{dependency}\". Nada inicia.",
 	"islands_waitlist_done": "Um e-mail por versão. Nada além disso.",
 	"islands_waitlist_email": "E-mail",
 	"islands_waitlist_email_placeholder": "voce@empresa.com",

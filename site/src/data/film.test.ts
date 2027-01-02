@@ -2,10 +2,11 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { filmClock, filmSeconds, filmWords as spoken, FILM_DURATION, mobileFilmUi, needsRotate } from "./film";
+import { filmClock, filmSeconds, filmWords as spoken, mobileFilmUi, needsRotate } from "./film";
+import { filmOf } from "./film-cuts";
 
 const src = join(import.meta.dir, "..");
-const chapters = JSON.parse(readFileSync(join(src, "../public/media/film-chapters.json"), "utf8"));
+const published = (file: string) => JSON.parse(readFileSync(join(src, `../public/media/${file}-chapters.json`), "utf8"));
 // The spoken length is a catalog message: these tests pin the language instead of taking whichever one an earlier test left in the runtime.
 const filmWords = (s: number) => spoken(s, "en");
 
@@ -52,8 +53,11 @@ test("invalid durations never print NaN", () => {
 	expect(filmSeconds(Number.POSITIVE_INFINITY)).toBe(0);
 });
 
-test("FILM_DURATION is the published film-chapters.json, not a copy", () => {
-	expect(FILM_DURATION).toBe(chapters.duration);
+test("each language plays its own cut, with the published length and chapters", () => {
+	expect(filmOf("en").mp4).toMatch(/^\/media\/tour\.mp4\?v=[0-9a-f]{10}$/);
+	expect(filmOf("pt-BR").mp4).toMatch(/^\/media\/tour-pt-br\.mp4\?v=[0-9a-f]{10}$/);
+	expect(filmOf("en")).toMatchObject({ duration: published("tour").duration, chapters: published("tour").chapters });
+	expect(filmOf("pt-BR")).toMatchObject({ duration: published("tour-pt-br").duration, chapters: published("tour-pt-br").chapters });
 });
 
 // The copy that names the length must not be typed by hand anywhere in the site's markup.
@@ -68,17 +72,17 @@ test("no page or component hard-codes the film's length", () => {
 	};
 	for (const d of ["pages", "components", "layouts"]) walk(join(src, d));
 	const bad = files.flatMap((f) =>
-		[...readFileSync(f, "utf8").matchAll(/\b(?:6\d|7\d|8\d) seconds\b|\b1:\d\d\b|1 minute \d+ seconds/g)]
+		[...readFileSync(f, "utf8").matchAll(/\b(?:5\d|6\d|7\d) seconds\b|\b1:\d\d\b|1 minute \d+ seconds/g)]
 			.map((m) => `${f.split("/src/")[1]}: ${m[0]}`),
 	);
 	expect(bad).toEqual([]);
 });
 
-test("the published length matches the real file (skipped where the heavy media is not on disk)", async () => {
-	const mp4 = join(src, "../public/media/film.mp4");
+test.each(["tour", "tour-pt-br"])("the published length of %s matches the real file (skipped where the heavy media is not on disk)", async (file) => {
+	const mp4 = join(src, `../public/media/${file}.mp4`);
 	if (!(await Bun.file(mp4).exists())) return;
 	const out = Bun.spawnSync(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", mp4]).stdout.toString();
-	expect(Math.abs(Number(out) - chapters.duration)).toBeLessThan(0.1);
+	expect(Math.abs(Number(out) - published(file).duration)).toBeLessThan(0.1);
 });
 
 // Incident (2026-10-13, phone): the 16:9 film played letterboxed in a 360px-wide box with controls cut off at the right edge.

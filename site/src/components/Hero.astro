@@ -1,145 +1,91 @@
 ---
-// The first screen answers "what is this?" in one read: what Atlas is for (agents doing real work, a person keeping the final say),
-// what it is (the line under it) and the product moving beside it. The visual is the real agents view (loop-agents, muted, looping);
-// the poster is the LCP image, the video only starts after load, never under reduced motion or Data Saver. "Play the film" opens the
-// full film (FilmPlayer) in a dialog, with chapters.
-import InstallCopy from "./islands/InstallCopy.svelte";
-import DownloadLinks from "./DownloadLinks.astro";
+// The first screen: what Atlas is, one button, and the app. The crew peeks over the window; the film opens in a dialog (FilmDialog).
+import Crewmate from "./Crewmate.astro";
+import Shot from "./Shot.astro";
 import FilmDialog from "./islands/FilmDialog.svelte";
-import Rich from "./Rich.astro";
-import { SITE } from "../data/site";
-import { mediaUrl } from "../data/landing";
-import { FILM_DURATION, filmClock, filmWords } from "../data/film";
+import { AGENTS } from "../data/agents";
+import { filmOf } from "../data/film-cuts";
 import { m } from "../lib/paraglide/messages.js";
-import { localeOfAstro, platformList } from "../lib/i18n";
+import { localeOfAstro, localizePath, platformList } from "../lib/i18n";
 
 const locale = localeOfAstro(Astro.currentLocale);
-const clock = filmClock(FILM_DURATION);
-const words = filmWords(FILM_DURATION, locale);
+const film = filmOf(locale);
 ---
 <section class="hero sec" id="top" aria-labelledby="hero-h">
-	<div class="wrap grid">
+	<div class="wrap">
 		<div class="copy">
 			<h1 id="hero-h" class="display">{m.home_hero_title()}</h1>
 			<p class="lead">{m.home_hero_lead()}</p>
-			<p class="lead lead-s">{m.home_hero_lead_short()}</p>
-			<div class="ask" id="install">
-				<div class="curl"><InstallCopy client:load cmd={SITE.install} winCmd={SITE.installWindows} /></div>
-				<div class="ctas">
-					<DownloadLinks />
-				</div>
-				<p class="ask-h">{m.home_hero_fine({ platforms: platformList(locale) })}</p>
-				<p class="ask-h alpha"><Rich parts={m.home_hero_alpha.parts()} tags={{ b: "b", link: { el: "a", attrs: { href: `${SITE.github}/issues/new` } } }} /></p>
+			<div class="ctas">
+				<a class="btn solid" href={localizePath("/download/", locale)}>{m.nav_download_atlas()}</a>
+				<FilmDialog client:idle {film}>
+					<span slot="fallback" class="play-static">{m.islands_film_dialog_play_the_film()} <small>{film.clock}</small></span>
+				</FilmDialog>
 			</div>
+			<p class="fine">{m.home_hero_fine({ platforms: platformList(locale) })}</p>
 		</div>
-
 		<div class="show">
-			<figure class="win clip" data-hero-clip>
-				<img src={mediaUrl("loop-agents-poster.jpg")} alt={m.home_hero_clip_alt()} width="1280" height="800" fetchpriority="high" decoding="async" />
-				<video muted loop playsinline disablepictureinpicture preload="none" tabindex="-1" aria-hidden="true" data-hero-video>
-					<source data-src={mediaUrl("loop-agents.webm")} type="video/webm" />
-					<source data-src={mediaUrl("loop-agents.mp4")} type="video/mp4" />
-				</video>
-			</figure>
-			<FilmDialog
-				client:idle
-				poster={mediaUrl("film-poster.jpg")}
-				mp4={mediaUrl("film.mp4")}
-				webm={mediaUrl("film.webm")}
-				captions={mediaUrl("film.vtt")}
-				thumbs={mediaUrl("film-thumbs.jpg")}
-				clock={clock}
-				words={words}
-			>
-				<span slot="fallback" class="play-static"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 3.5v17l15-8.5z" /></svg>{m.islands_film_dialog_play_the_film()} <small>{clock}</small></span>
-			</FilmDialog>
+			<Crewmate who="rui" class="peek rui" />
+			<Crewmate who="lia" class="peek lia" />
+			<Crewmate who="nina" class="peek nina" />
+			<Shot name="chat" alt={m.home_hero_shot_alt()} first />
+		</div>
+		<div class="agents">
+			<p>{m.home_hero_agents()}</p>
+			<ul>{AGENTS.map((a) => <li><Fragment set:html={a.logo} />{a.name}</li>)}</ul>
 		</div>
 	</div>
 </section>
-
-<script>
-	// Start the loop after the page has painted: the poster is already the LCP image, the video is decoration.
-	// Reduced motion and Data Saver keep the poster; the loop pauses off screen and in hidden tabs.
-	const fig = document.querySelector<HTMLElement>("[data-hero-clip]");
-	const video = fig?.querySelector<HTMLVideoElement>("[data-hero-video]");
-	const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
-	if (fig && video && !saveData && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-		const start = () => {
-			video.querySelectorAll<HTMLSourceElement>("source[data-src]").forEach((s) => (s.src = s.dataset.src!));
-			video.load();
-			const sync = () => (document.hidden || !visible ? video.pause() : video.play().catch(() => {}));
-			let visible = true;
-			new IntersectionObserver(([e]) => ((visible = !!e?.isIntersecting), sync()), { threshold: 0.15 }).observe(fig);
-			document.addEventListener("visibilitychange", sync);
-			video.addEventListener("playing", () => (video.dataset.ready = "1"), { once: true });
-			sync();
-		};
-		if (document.readyState === "complete") start();
-		else addEventListener("load", start, { once: true });
-	}
-</script>
-
 <style>
-	/* One screen: svh/dvh so the iOS URL bar never causes a jump. */
-	.hero {
-		display: grid;
-		align-content: center;
-		min-height: 100vh; min-height: 100svh;
-		padding: clamp(4.6rem, 10svh, 6.4rem) 0 clamp(1.4rem, 4svh, 3rem);
-		overflow: clip;
+	.hero { padding: calc(var(--bar-h) + clamp(1.5rem, 5svh, 4rem)) 0 clamp(2.5rem, 5vw, 4.5rem); overflow: clip; }
+	.copy { display: grid; justify-items: center; text-align: center; }
+	h1 { max-width: 19ch; font-size: clamp(2.9rem, min(7.4vw, 13svh), 7rem); line-height: 0.92; }
+	.lead { max-width: 56ch; margin-top: clamp(1rem, 2.4svh, 1.6rem); color: var(--white); font-size: clamp(1.1rem, 1.45vw, 1.35rem); line-height: 1.45; }
+	.ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.8rem; margin-top: clamp(1.2rem, 3svh, 2rem); }
+	.ctas .btn { min-height: 52px; padding-inline: 1.6rem; font-size: 1.08rem; }
+	/* The download is the one filled button. */
+	.ctas :global(.playbtn) { min-height: 52px; border: 2px solid #fff; background: transparent; color: #fff; box-shadow: none; }
+	.ctas :global(.playbtn svg) { color: currentColor; }
+	.ctas :global(.playbtn small), .ctas :global(.playbtn .snd) { color: rgb(255 255 255 / 0.85); }
+	.ctas :global(.playbtn:is(:hover, :focus-visible)) { border-color: var(--wait); background: var(--wait); color: var(--ink); }
+	.ctas :global(.playbtn:is(:hover, :focus-visible) :is(small, .snd)) { color: var(--ink); }
+	.fine { text-wrap: balance; margin: 0.9rem 0 0; color: var(--fg-2); font-size: 0.95rem; }
+	.play-static { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 52px; }
+
+	/* They stand behind the window's top edge, so the window hides the lower half of each. */
+	.show { position: relative; max-width: 1240px; margin: clamp(6.2rem, 11vw, 9.5rem) auto 0; }
+	.show :global(.win) { position: relative; z-index: 1; }
+	.show :global(.peek) { position: absolute; width: clamp(6rem, 13vw, 11rem); bottom: 100%; margin-bottom: calc(clamp(6rem, 13vw, 11rem) * -0.3); }
+	.show :global(.rui) { left: 7%; }
+	.show :global(.lia) { left: 50%; translate: -50% 0; width: clamp(7rem, 15vw, 13rem); margin-bottom: calc(clamp(7rem, 15vw, 13rem) * -0.3); }
+	.show :global(.nina) { right: 7%; }
+	@media (prefers-reduced-motion: no-preference) {
+		.show :global(.peek) { animation: peek 0.7s cubic-bezier(0.2, 1.3, 0.4, 1) 0.25s backwards; }
+		.show :global(.rui) { animation-delay: 0.45s; }
+		.show :global(.nina) { animation-delay: 0.6s; }
 	}
-	/* The grid is a size container for the copy column: the headline is sized from it (cqi), so it never outgrows it. */
-	.grid { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: clamp(1.5rem, 3vw, 3.5rem); align-items: center; }
-	.copy { display: grid; align-content: center; min-width: 0; container-type: inline-size; }
-	h1 { font-size: clamp(2.3rem, min(11.5cqi, 8.8svh), 5.6rem); max-width: 14ch; line-height: 0.93; text-wrap: balance; }
-	.lead { margin-top: clamp(0.9rem, 2.4svh, 1.5rem); max-width: 42ch; color: var(--white); font-size: clamp(1.05rem, min(3.7cqi, 2.7svh), 1.3rem); }
-	.ask { margin-top: clamp(1rem, 3svh, 2rem); width: min(36rem, 100%); min-width: 0; scroll-margin-top: 6rem; }
-	.ctas { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.8rem; }
-	.ask-h { margin: 0.8rem 0 0; font-weight: 500; font-size: 0.9rem; color: var(--fg-2); max-width: 46ch; }
-	.ask-h code { background: rgb(255 255 255 / 0.14); }
-	.ask-h.alpha { margin-top: 0.4rem; font-size: 0.84rem; }
-	.ask-h.alpha b { color: var(--wait); }
-	.ask-h.alpha a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+	@keyframes peek { from { transform: translateY(62%); } }
 
-	.lead-s { display: none; }
-	.show { position: relative; min-width: 0; display: grid; gap: 0.8rem; margin-right: calc(-1 * clamp(0px, 5vw, 6rem)); }
-	/* The aspect box is reserved before any byte arrives (the poster and the video share it): no layout shift. */
-	.clip { position: relative; margin: 0; aspect-ratio: 16 / 10; max-height: calc(100svh - 12rem); width: 100%; }
-	.clip img, .clip video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
-	.clip video { opacity: 0; transition: opacity 0.3s; }
-	.clip video[data-ready] { opacity: 1; }
-	.play-static { display: inline-flex; align-items: center; gap: 0.6rem; }
+	.agents { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.8rem 1.8rem; margin-top: clamp(1.6rem, 3vw, 2.6rem); color: var(--fg-2); }
+	.agents p { margin: 0; }
+	ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6rem 1.6rem; margin: 0; padding: 0; list-style: none; }
+	li { display: flex; align-items: center; gap: 0.55rem; color: var(--white); font-weight: 700; }
+	li :global(svg) { width: 1.9rem; height: 1.9rem; padding: 0.28rem; border-radius: 7px; background: #fff; }
 
-	/* Short desktop windows (1280x720): the fold is the product, so the small print goes */
-	@media (max-height: 760px) and (min-width: 961px) { .ask-h { display: none; } .ask-h.alpha { display: block; } }
-
-	/* Tablet and phones: copy first, product right under it at its natural height; the curl line needs a terminal, so it lives on /download. */
-	@media (max-width: 960px) {
-		.hero { min-height: 0; display: block; padding: calc(var(--bar-h) + clamp(0.4rem, 2svh, 1.4rem)) 0 clamp(2.4rem, 8vw, 4rem); }
-		.grid { grid-template-columns: 1fr; align-items: stretch; gap: clamp(1rem, 3.4vw, 1.6rem); }
-		/* copy and product share one flow; on phones the product comes straight after the headline and the one-line pitch, so it is on the first screen */
-		.copy { display: contents; }
-		.show { order: 2; margin-right: 0; }
-		.ask { order: 3; }
-		h1 { font-size: clamp(2.4rem, 8.4vw, 4.8rem); max-width: 16ch; }
-		.lead { font-size: 1.125rem; line-height: 1.42; max-width: 40ch; margin-top: 0.7rem; }
-	}
 	@media (max-width: 640px) {
-		.grid { display: flex; flex-direction: column; align-items: stretch; width: min(var(--max), 100% - 2 * var(--gutter) - env(safe-area-inset-left) - env(safe-area-inset-right)); }
-		h1 { font-size: clamp(2.1rem, 9.8vw, 3rem); max-width: none; line-height: 0.95; }
-		.lead { display: none; }
-		.lead-s { display: block; font-size: 1.0625rem; line-height: 1.4; margin-top: 0.6rem; max-width: 34ch; }
-		.curl { display: none; }
-		.ctas { flex-direction: column; gap: 0.7rem; margin-top: 0; }
-		.ctas :global(.btn) { width: 100%; min-height: 52px; font-size: 1.0625rem; padding: 0.9rem 1rem; }
-		.ask { margin-top: 0.4rem; width: 100%; }
-		.ask-h:not(.alpha) { font-size: 0.9375rem; line-height: 1.5; }
-		.ask-h.alpha { font-size: 0.875rem; line-height: 1.5; }
-	}
-	@media (max-width: 960px) and (max-height: 500px) and (orientation: landscape) {
-		.grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
-		h1 { font-size: clamp(2rem, 9cqi, 3rem); }
-		.curl, .ask-h:not(.alpha) { display: none; }
-		.ctas { flex-direction: row; }
+		.hero { padding-top: calc(var(--bar-h) + 0.8rem); }
+		h1 { font-size: clamp(2.7rem, 13.4vw, 4rem); }
+		.lead { font-size: 1.0625rem; margin-top: 0.9rem; }
+		.ctas { width: 100%; flex-direction: column; margin-top: 1.2rem; }
+		.show { margin-top: 5.6rem; }
+		.hero { padding-bottom: 1.8rem; }
+		.agents { margin-top: 1.2rem; gap: 0.7rem; }
+		/* The four fit one line on any phone: sizes follow its width. */
+		.agents ul { flex-wrap: nowrap; justify-content: space-between; gap: 0; width: 100%; }
+		.agents li { gap: 1.3vw; font-size: min(3.45vw, 1rem); white-space: nowrap; }
+		.agents li :global(svg) { width: min(5.6vw, 1.7rem); height: min(5.6vw, 1.7rem); padding: 2px; border-radius: 5px; }
+		.fine { font-size: min(3.5vw, 0.95rem); white-space: nowrap; }
+		.show :global(.rui) { left: 2%; }
+		.show :global(.nina) { right: 2%; }
 	}
 </style>

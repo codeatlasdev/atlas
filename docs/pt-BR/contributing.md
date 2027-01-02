@@ -1,7 +1,7 @@
 ---
 title: "Contribuir"
 source: contributing.md
-source_sha: "e37dfa0239f261d72b0e823e6fea482d74d3570e"
+source_sha: "28702f0b4a3e800ce910285447694929323bb04f"
 translation: machine
 ---
 
@@ -379,9 +379,9 @@ Você precisa de `bun`, `ffmpeg`/`ffprobe` e, para a gravação da TUI, do [`vhs
 ```bash
 bun install                                    # uma vez, na raiz do repositório (workspace)
 bun studio check                               # typecheck, tokens de marca, dados do filme, render de teste de 1 s por cena, determinismo
-bun studio preview atlas-1-0                   # prévia ao vivo; recompila quando você salva o film.ts ou uma cena
-bun studio render atlas-1-0 [--aspect 9:16]    # render completo -> studio/out/atlas-1-0/ (mp4, webm, vtt, poster, sprite de navegação, relatório)
-bun studio publish atlas-1-0                   # copia para site/public/media com hashes de conteúdo + film-chapters.json
+bun studio preview tour                        # prévia ao vivo; recompila quando você salva o film.ts ou uma cena
+bun studio render tour [--cut tour-pt-br]      # render completo -> studio/out/tour/ (mp4, webm, vtt, poster, sprite de navegação, relatório)
+bun studio publish tour                        # copia para site/public/media com hashes de conteúdo + tour*-chapters.json
 bun studio release unreleased --as 1.1 --draft # vídeo "What's new" a partir das notas em changes/ (16:9 + 9:16)
 ```
 

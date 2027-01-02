@@ -1,27 +1,25 @@
 ---
 title: "Introdução"
 source: introduction.md
-source_sha: "d0f10c33ef73dfe9c4ea5c7c7e3639cad26fe668"
+source_sha: "076a90dcfb79234b45db6327e2f4b41395881f0f"
 translation: machine
 ---
 
 # Introdução
 
-O Atlas é uma ferramenta gratuita e de código aberto que sobe os serviços do seu projeto uma vez por git worktree. Cada agente de programação testa no próprio app rodando: portas próprias, serviços subidos em ordem, health checks, logs e reinício via MCP. Veja [Um ambiente por worktree](worktree-environments.md).
+O Atlas é um app gratuito e de código aberto para trabalhar com agentes de IA que escrevem código: Claude Code, Codex, omp e OpenCode. Peça com as suas palavras, veja o que cada agente está fazendo e decida o que entra no projeto.
 
-O Atlas também tem: um app desktop com worktrees, terminais, revisão e navegador ([App desktop](desktop.md)), agentes que seguem trabalhando num servidor Linux seu ([Atlas Crew](crew.md)), um app de celular ([Mobile](mobile.md)) e [deploys](deploy.md).
-
-Você controla o mesmo estado ao vivo de três lugares:
-
-- **Atlas Desktop**: um app nativo para macOS, Windows e Linux com projetos, terminais (desenhados na GPU no macOS), git worktrees, agentes de código, Atlas Crew, revisão de diff e navegador embutido.
-- **`atlas dev`**: um painel no terminal (o [TUI](tui.md)), e `--headless` / `--ci` para scripts.
-- **`atlas mcp`**: um servidor [Model Context Protocol](mcp.md). Um agente lê o status e os logs, reinicia um serviço e espera até ele ficar saudável.
+- **Chat e agentes numa janela só.** Todos os agentes de um projeto ficam numa lista, e quem espera por você vem primeiro ([App desktop](desktop.md)).
+- **Um trabalho não atropela o outro.** Cada tarefa pode rodar na própria git worktree, com portas próprias e a própria cópia do seu app rodando ([Um ambiente por worktree](worktree-environments.md)).
+- **Quem decide é você.** Os agentes perguntam antes de ações arriscadas, com a frequência que você escolher ([Configuração dos agentes](agents.md)).
+- **Agentes que ficam.** Um crewmate tem nome, memória e as próprias tarefas, no seu computador ou num servidor Linux seu ([Atlas Crew](crew.md)).
+- **Pelo celular.** Responda e acompanhe o trabalho pelo Atlas Mobile, em teste ([Mobile](mobile.md)).
 
 > **Status.** O Atlas é de código aberto (MIT ou Apache-2.0) e está em alfa. Disponível agora: macOS em Apple silicon, Windows 10/11 x64 e Linux x86_64 (a CLI, a TUI, o servidor MCP e o Atlas Desktop; [baixar](https://atlas.codeatlas.com.br/pt-br/download/)); crew servers em Linux x86_64 e aarch64. Em breve: desktops em Macs Intel, Windows em Arm e Linux em Arm.
 
-## O problema que ele resolve
+## O seu projeto rodando
 
-Um monorepo moderno precisa de Postgres, Redis, uma migration, uma API, um app web e um worker, iniciados na ordem certa, nas portas certas e reiniciados quando caem. As respostas de sempre são um monte de `sleep 10 && bun dev`, um `Procfile` sem health checks ou um README que ninguém lê.
+O Atlas também sobe os serviços do seu projeto. Um monorepo moderno precisa de Postgres, Redis, uma migration, uma API, um app web e um worker, iniciados na ordem certa, nas portas certas e reiniciados quando caem. As respostas de sempre são um monte de `sleep 10 && bun dev`, um `Procfile` sem health checks ou um README que ninguém lê.
 
 Com o Atlas você descreve o grafo uma vez:
 
@@ -65,8 +63,8 @@ e roda `atlas dev`. O Postgres e o Redis sobem, a migration roda primeiro, a API
 
 ## Por onde começar
 
-1. [Instale o Atlas](installation.md), a partir de uma versão ou do código-fonte.
-2. Siga o [Quickstart](quickstart.md): `atlas init`, edite, `atlas dev`.
+1. [Instale o Atlas](installation.md), abra o projeto e peça alguma coisa: [Primeiros passos](getting-started.md).
+2. Para o Atlas subir os serviços do projeto, siga o [Quickstart](quickstart.md): `atlas init`, edite, `atlas dev`.
 3. Passe os olhos em [Conceitos](concepts.md) para aprender o vocabulário (projetos, spaces, worktrees, serviços, ações, hostd).
 4. Consulte a [Configuração](configuration.md) e a [referência da CLI](cli.md).
 

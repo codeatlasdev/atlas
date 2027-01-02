@@ -36,8 +36,6 @@
 	/* Layout: one content width, one gutter, one spacing scale. Sections size themselves from these, never from raw vw. */
 	--max: clamp(1240px, 78vw, 1680px);
 	--gutter: clamp(1rem, 4vw, 2.5rem);
-	/* The icon rail needs ~5rem on the left; at widths where it shows, content is pushed clear of it (see the rail media query in Rail.astro) */
-	--rail-w: 0px;
 	--s-1: 0.5rem; --s-2: 0.75rem; --s-3: 1rem; --s-4: 1.5rem; --s-5: 2.5rem; --s-6: clamp(2.5rem, 6vw, 5rem); --s-7: clamp(4rem, 9vw, 8rem);
 	--radius: 3px;
 	/* Height of the fixed header including the notch inset; hero and sheets offset from it */
@@ -71,9 +69,6 @@
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior-y: none; scroll-padding-top: 4.5rem; background: var(--blue); -webkit-tap-highlight-color: transparent; }
 /* Never let a stray wide child create a sideways scroll on a phone. `clip` (not hidden) keeps position: sticky working. */
 body { overflow-x: clip; }
-html.lenis, html.lenis body { height: auto; }
-.lenis:not(.lenis-autoToggle).lenis-stopped { overflow: clip; }
-.lenis [data-lenis-prevent] { overscroll-behavior: contain; }
 body {
 	margin: 0;
 	background: var(--bg);
@@ -91,9 +86,6 @@ code, kbd, pre, samp { font-family: var(--mono); }
 :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 ::selection { background: var(--wait); color: var(--ink); }
 .wrap { width: min(var(--max), 100% - 2 * var(--gutter) - env(safe-area-inset-left) - env(safe-area-inset-right)); margin-inline: auto; }
-@media (min-width: 1100px) and (min-height: 561px) { :root { --rail-w: 5.75rem; } }
-/* On pages that have the rail the wrap keeps clear of it; the rail is only drawn on the landing page */
-html:has(.rail) .wrap { width: min(var(--max), 100% - 2 * max(var(--gutter), var(--rail-w))); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Section chrome: ground + text colors come from the tokens above */
@@ -156,10 +148,6 @@ kbd { font-size: 0.8em; padding: 0.06em 0.45em; border: 1px solid color-mix(in s
 /* Windows: real app captures keep the app's own radius and chrome */
 .win { border-radius: 10px; overflow: hidden; background: #0b0c10; box-shadow: 0 1px 0 rgb(255 255 255 / 0.14) inset, 0 40px 80px -30px rgb(3 6 60 / 0.75), 0 0 0 1px rgb(255 255 255 / 0.12); }
 .win img, .win video { width: 100%; height: auto; }
-
-/* Heading reveal: words rise from a clipped baseline. Visible without JS. */
-.rise .w { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: 0.08em; margin-bottom: -0.08em; }
-.rise .w > span { display: inline-block; will-change: transform; }
 
 @media (prefers-reduced-motion: reduce) {
 	*, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }

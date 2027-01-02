@@ -13,10 +13,13 @@ import { hasAsset } from "./lib/assets.ts";
 import { loadFilm, listFilms } from "./lib/films.ts";
 import { probe, run } from "./lib/exec.ts";
 import { BUILD, REPO, STUDIO, StudioError } from "./lib/paths.ts";
-import type { Film } from "./lib/types.ts";
+import type { Film, Scene } from "./lib/types.ts";
 import { enforce, lintPublished } from "./lint/gate.ts";
 import { validateRenditions } from "./camera/validate.ts";
 import { renderCut } from "./render.ts";
+
+/** The scene before is still there while this one comes in. */
+const overlaps = (s: Scene) => s.transitionIn?.type === "crossfade" || s.transitionIn?.type === "iris";
 
 const problems: string[] = [];
 const fail = (msg: string) => problems.push(msg);
@@ -54,9 +57,11 @@ function validate(film: Film): void {
 		for (const s of cut.scenes) {
 			if (ids.has(s.id)) throw new StudioError(`${film.id}/${cut.out}: duplicate scene id "${s.id}"`);
 			ids.add(s.id);
-			total += s.duration - (s.transitionIn?.type === "crossfade" ? s.transitionIn.duration : 0);
-			if (!hasAsset(`bg:${s.bg ?? "a"}`)) throw new StudioError(`${cut.out}/${s.id}: background bg:${s.bg ?? "a"} is not in the manifest`, "bun studio assets");
+			total += s.duration - (overlaps(s) ? s.transitionIn!.duration : 0);
+			if (!s.ground && !hasAsset(`bg:${s.bg ?? "a"}`)) throw new StudioError(`${cut.out}/${s.id}: background bg:${s.bg ?? "a"} is not in the manifest`, "bun studio assets");
 			if (s.type === "app" && !hasAsset(s.clip)) throw new StudioError(`${cut.out}/${s.id}: ${s.clip} is not in the manifest`, "bun studio capture app <scene>");
+			for (const p of s.type === "stage" ? s.props : [])
+				if (p.kind === "app" && p.take && !hasAsset(p.take.clip)) throw new StudioError(`${cut.out}/${s.id}: ${p.take.clip} is not in the manifest`, "bun run site:shots --takes");
 			if (s.type === "terminal" && !hasAsset(s.take)) throw new StudioError(`${cut.out}/${s.id}: ${s.take} is not in the manifest`, "bun studio capture tui <take>");
 		}
 		for (const c of cut.chapters ?? []) if (c.t < 0 || c.t >= total) throw new StudioError(`${cut.out}: chapter "${c.title}" at ${c.t}s is outside the film (${total.toFixed(2)} s)`);
@@ -74,7 +79,7 @@ async function smoke(film: Film): Promise<void> {
 	for (const cut of film.cuts) {
 		const smokeCut = { ...cut, voice: undefined, chapters: undefined, overlays: undefined, captions: { vtt: false, burned: false } };
 		const r = await renderCut({ ...film, music: undefined }, smokeCut, { draft: true, minimal: true, compile: { clampSeconds: 1 }, out: join(BUILD, "smoke", film.id) });
-		const want = cut.scenes.reduce((n, s) => n + Math.min(1, s.duration) - (s.transitionIn?.type === "crossfade" ? s.transitionIn.duration : 0), 0);
+		const want = cut.scenes.reduce((n, s) => n + Math.min(1, s.duration) - (overlaps(s) ? s.transitionIn!.duration : 0), 0);
 		if (Math.abs(r.duration - want) > 0.1) throw new StudioError(`${cut.out}: smoke render is ${r.duration.toFixed(2)} s, expected ${want.toFixed(2)} s`);
 	}
 }

@@ -45,7 +45,7 @@ describe("release stories", () => {
 	});
 	test("a highlight has art or media, not both", () => {
 		const base = load("en", files[0]);
-		const bad = { ...base, highlights: [{ ...base.highlights[0], media: { still: "shot-agents.jpg", alt: "x" } }, ...base.highlights.slice(1)] };
+		const bad = { ...base, highlights: [{ ...base.highlights[0], media: { still: "app-chat.jpg", alt: "x" } }, ...base.highlights.slice(1)] };
 		expect(storySchema.safeParse(bad).success).toBe(false);
 	});
 });

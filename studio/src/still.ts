@@ -28,15 +28,18 @@ export function stillTime(cut: Cut, duration: number, at?: number): number {
 export function sceneAt(scenes: Scene[], t: number): { scene: Scene; offset: number } {
 	let start = 0;
 	for (const [i, scene] of scenes.entries()) {
-		const begin = scene.transitionIn?.type === "crossfade" && i > 0 ? start - scene.transitionIn.duration : start;
+		const begin = overlaps(scene) && i > 0 ? start - scene.transitionIn!.duration : start;
 		const end = begin + scene.duration;
 		const next = scenes[i + 1];
-		const nextBegin = next ? (next.transitionIn?.type === "crossfade" ? end - next.transitionIn.duration : end) : end;
+		const nextBegin = next ? (overlaps(next) ? end - next.transitionIn!.duration : end) : end;
 		if (t >= begin && t < nextBegin) return { scene, offset: t - begin };
 		start = end;
 	}
 	throw new StudioError(`no scene is on screen at ${t.toFixed(2)} s`, "pass --at inside the film");
 }
+
+/** The scene before is still there while this one comes in. */
+const overlaps = (s: Scene) => s.transitionIn?.type === "crossfade" || s.transitionIn?.type === "iris";
 
 export async function main(argv: string[]): Promise<void> {
 	const { pos, flags } = parseArgs(argv);
@@ -44,12 +47,12 @@ export async function main(argv: string[]): Promise<void> {
 	const at = typeof flags.at === "string" ? Number(flags.at) : undefined;
 	if (at !== undefined && !Number.isFinite(at)) throw new StudioError(`bad --at "${flags.at}"`, "seconds, e.g. --at 41");
 	for (const cut of pickCuts(film, flags.aspect)) {
-		const total = cut.scenes.reduce((n, s, i) => n + s.duration - (s.transitionIn?.type === "crossfade" && i > 0 ? s.transitionIn.duration : 0), 0);
+		const total = cut.scenes.reduce((n, s, i) => n + s.duration - (overlaps(s) && i > 0 ? s.transitionIn!.duration : 0), 0);
 		const t = stillTime(cut, total, at);
 		const { scene, offset } = sceneAt(cut.scenes, t);
 		// the scene alone, with no fades, so the frame at `offset` is the film's frame
 		const solo: Scene = { ...scene, transitionIn: { type: "cut", duration: 0 }, fadeOut: 0 };
-		const work = join(BUILD, "still", film.id, cut.aspect.replace(":", "x"));
+		const work = join(BUILD, "still", film.id, cut.out);
 		rmSync(work, { recursive: true, force: true });
 		mkdirSync(work, { recursive: true });
 		const report = await renderCut({ ...film, music: undefined }, { ...cut, scenes: [solo], voice: undefined, chapters: undefined, overlays: undefined, captions: { vtt: false, burned: false } }, { minimal: true, out: work, compile: { dir: join(work, "project") } });

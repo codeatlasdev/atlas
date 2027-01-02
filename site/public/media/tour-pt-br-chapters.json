@@ -1,0 +1,40 @@
+{
+	"film": "tour",
+	"duration": 52.43,
+	"thumb": {
+		"step": 2,
+		"w": 160,
+		"h": 90,
+		"cols": 10
+	},
+	"chapters": [
+		{
+			"t": 0,
+			"title": "Doze janelas"
+		},
+		{
+			"t": 11.75,
+			"title": "Essa é a Lia"
+		},
+		{
+			"t": 19.86,
+			"title": "Peça do seu jeito"
+		},
+		{
+			"t": 27.63,
+			"title": "Você diz sim"
+		},
+		{
+			"t": 34.23,
+			"title": "Enquanto você está fora"
+		},
+		{
+			"t": 39.56,
+			"title": "De manhã"
+		},
+		{
+			"t": 44.76,
+			"title": "Vem trabalhar com a gente"
+		}
+	]
+}

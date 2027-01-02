@@ -1,9 +1,13 @@
 {
 	"nav_changelog": "Top navigation link to the changelog page.",
+	"nav_changelog_hint": "Under the menu link What's new, on phones.",
 	"nav_docs": "Top navigation link to the documentation (opens the getting started page).",
+	"nav_docs_hint": "Under the menu link Docs, on phones.",
 	"nav_download": "Short call-to-action button in the top bar that opens the download page.",
 	"nav_download_atlas": "Full-width download button at the bottom of the phone menu sheet; opens the download page.",
 	"nav_getting_started": "Link in the phone menu sheet to the getting started docs page.",
+	"nav_getting_started_hint": "Under the menu link Getting started, on phones.",
+	"nav_github_hint": "Under the menu link GitHub, on phones.",
 	"nav_home_label": "Accessible name of the logo link in the top bar; it goes to the home page.",
 	"nav_language_switch": "Visible text of the language switch link in the top bar. It names the OTHER language, written in that language, so it reads Portuguese on English pages and English on Portuguese pages.",
 	"nav_main_label": "Accessible name of the main navigation landmark in the top bar.",

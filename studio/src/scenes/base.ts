@@ -31,7 +31,11 @@ export function fadesJs(s: SceneBase): string {
 	const t = s.transitionIn ?? { type: "dip", duration: DIP };
 	const out = s.fadeOut ?? DIP;
 	const parts: string[] = [];
-	if (t.type !== "cut") parts.push(`tl.fromTo("#root-fade",{opacity:0},{opacity:1,duration:${t.duration},ease:"none"},0);`);
+	if (t.type === "iris") {
+		// A circle of this scene opens over the one before.
+		const at = `${t.x ?? 50}% ${t.y ?? 50}%`;
+		parts.push(`tl.fromTo("#root-fade",{clipPath:"circle(0% at ${at})"},{clipPath:"circle(125% at ${at})",duration:${t.duration},ease:"power2.in"},0);`);
+	} else if (t.type !== "cut") parts.push(`tl.fromTo("#root-fade",{opacity:0},{opacity:1,duration:${t.duration},ease:"none"},0);`);
 	if (out > 0) parts.push(`tl.to("#root-fade",{opacity:0,duration:${out},ease:"none"},${+(s.duration - out).toFixed(4)});`);
 	return parts.join("\n");
 }

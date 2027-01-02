@@ -34,6 +34,8 @@ const locale = localeOfAstro(Astro.currentLocale);
 const bodyLocale = contentLang ?? locale;
 const indexed = state !== "missing";
 
+/** The pages for who builds Atlas itself: folded, so they are not in the way of who uses it. */
+const INSIDE = "Project";
 const flat = groups.flatMap((g) => g.items);
 const i = flat.findIndex((p) => p.slug === slug);
 const prev = i > 0 ? flat[i - 1] : undefined;
@@ -74,14 +76,14 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
 			<div class="search"><Search className="pagefind-ui" searchboxOptions={{ placeholder: m.docs_chrome_search_placeholder() }} /></div>
 			<nav>
 				{groups.map((g) => (
-					<section>
-						<h2>{docsGroupTitle(g.title)}</h2>
+					<details class="group" open={g.title !== INSIDE || g.items.some((p) => p.slug === slug)}>
+						<summary><h2>{docsGroupTitle(g.title)}</h2></summary>
 						<ul>
 							{g.items.map((p) => (
 								<li><a href={docPath(p.slug, locale)} aria-current={p.slug === slug ? "page" : undefined}>{p.title}</a></li>
 							))}
 						</ul>
-					</section>
+					</details>
 				))}
 			</nav>
 		</aside>
@@ -152,7 +154,11 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
 	@media (min-width: 761px) { .docs .tocd:not([open]) > ul { display: block; } }
 	.docs .tocd > summary::-webkit-details-marker { display: none; }
 	.docs .tocd > summary h2 { margin: 0 0 .5rem; }
-	.docs .side section { margin-bottom: 1.6rem; }
+	.docs .side .group { margin-bottom: 1.6rem; }
+	.docs .side summary { display: flex; align-items: baseline; gap: .45rem; cursor: pointer; list-style: none; }
+	.docs .side summary::-webkit-details-marker { display: none; }
+	.docs .side summary::after { content: "+"; color: var(--fg-2); font-weight: 600; }
+	.docs .side [open] > summary::after { content: none; }
 	.docs .side h2, .docs .toc h2 { font-family: var(--font); font-size: 1rem; font-weight: 800; font-stretch: 75%; color: var(--fg); margin: 0 0 .5rem; letter-spacing: .005em; }
 	.docs ul { list-style: none; margin: 0; padding: 0; }
 	.docs .side li a, .docs .toc li a { display: block; padding: .28rem .8rem; border-left: 3px solid transparent; color: var(--fg-2); text-decoration: none; }
@@ -230,7 +236,7 @@ const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
 		.docs .dclose { display: grid; place-items: center; width: 48px; height: 48px; background: none; border: 0; color: var(--fg); cursor: pointer; }
 		.docs .search { margin: 1rem 0 1.2rem; }
 		.docs .side li a { padding: .7rem .8rem; min-height: 44px; display: flex; align-items: center; font-size: 1.0625rem; }
-		.docs .side section { margin-bottom: 1.2rem; }
+		.docs .side .group { margin-bottom: 1.2rem; }
 		.docs .side h2 { font-size: 1.125rem; }
 		html.drawer-open, html.drawer-open body { overflow: hidden; }
 

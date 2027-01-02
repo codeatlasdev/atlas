@@ -1,10 +1,9 @@
 {
-	"home_hero_alpha": "Warning under the download buttons that Atlas is alpha software; the link opens a new GitHub issue.",
-	"home_hero_clip_alt": "Alt text of the product video beside the h1 (the agents dashboard).",
-	"home_hero_fine": "Small print under the download buttons. {platforms} is the list of operating systems formatted for the language (macOS, Windows and Linux).",
-	"home_hero_lead": "Paragraph under the h1 on wide screens: what Atlas is and what it does, in plain words for people who are not specialists.",
-	"home_hero_lead_short": "Shorter line under the h1 on phones (replaces the long paragraph).",
-	"home_hero_meta_description": "Meta description of the home page (search results and link previews), about 160 characters.",
-	"home_hero_meta_title": "<title> and og:title of the home page.",
-	"home_hero_title": "The h1 of the home page: the whole promise of Atlas in one line. Two short sentences."
+	"home_hero_agents": "Before the names and logos of the supported coding agents.",
+	"home_hero_fine": "Small print under the download button. {platforms} is a list such as macOS, Windows and Linux.",
+	"home_hero_lead": "The line under the headline: what Atlas is, for someone who never heard of it.",
+	"home_hero_meta_description": "Description of the page in search results. Up to about 155 characters.",
+	"home_hero_meta_title": "Title of the page in search results and the browser tab.",
+	"home_hero_shot_alt": "Alt text of the big screenshot at the top of the page.",
+	"home_hero_title": "Headline of the home page. Short, plain words."
 }

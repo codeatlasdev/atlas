@@ -1,25 +1,23 @@
 ---
 title: "Introduction"
-description: "What Atlas is: a running app for every coding agent, one per git worktree. Where to start."
+description: "What Atlas is: an app for working with AI agents that write code. Where to start."
 ---
 
 # Introduction
 
-Atlas is a free, open-source tool that starts your project's services once per git worktree. Each coding agent tests against its own running app: its own ports, services started in order, health checks, logs and restart over MCP. See [One environment per worktree](worktree-environments.md).
+Atlas is a free, open-source app for working with AI agents that write code: Claude Code, Codex, omp and OpenCode. Ask in your own words, see what each agent is doing, and decide what goes into your project.
 
-Also in Atlas: a desktop app with worktrees, terminals, review and a browser ([Desktop app](desktop.md)), agents that keep working on a Linux server you own ([Atlas Crew](crew.md)), a phone app ([Mobile](mobile.md)) and [deploys](deploy.md).
-
-You drive the same live state from three places:
-
-- **Atlas Desktop**: a native app for macOS, Windows and Linux with projects, terminals (GPU-drawn on macOS), git worktrees, coding agents, Atlas Crew, diff review and an embedded browser.
-- **`atlas dev`**: a terminal dashboard (the [TUI](tui.md)), and `--headless` / `--ci` for scripts.
-- **`atlas mcp`**: a [Model Context Protocol](mcp.md) server, so an agent can read status and logs, restart a service and wait until it is healthy.
+- **Chat and agents in one window.** Every agent of a project is in one list, and the ones that wait for you come first ([Desktop app](desktop.md)).
+- **Work that does not collide.** Each task can run in its own git worktree, with its own ports and its own running copy of your app ([One environment per worktree](worktree-environments.md)).
+- **You decide.** Agents ask before risky actions, as often as you choose ([Agent setup](agents.md)).
+- **Agents that stay.** A crewmate has a name, a memory and its own tasks, on your computer or on a Linux server you own ([Atlas Crew](crew.md)).
+- **From the phone.** Answer and follow the work from Atlas Mobile, in preview ([Mobile](mobile.md)).
 
 > **Status.** Atlas is open source (MIT or Apache-2.0) and in alpha. Available now: macOS on Apple silicon, Windows 10/11 x64 and Linux x86_64 (the CLI, the TUI, the MCP server and Atlas Desktop; [download](https://atlas.codeatlas.com.br/download/)); crew servers on Linux x86_64 and aarch64. Coming soon: Intel Macs, Windows on Arm and Linux on Arm desktops.
 
-## The problem it solves
+## Running your project
 
-A modern monorepo needs Postgres, Redis, a migration, an API, a web app and a worker, started in the right order, with the right ports, and restarted when they crash. The usual answers are a pile of `sleep 10 && bun dev`, a `Procfile` with no health checks, or a README nobody reads.
+Atlas also starts your project's services. A modern monorepo needs Postgres, Redis, a migration, an API, a web app and a worker, started in the right order, with the right ports, and restarted when they crash. The usual answers are a pile of `sleep 10 && bun dev`, a `Procfile` with no health checks, or a README nobody reads.
 
 With Atlas you write the graph once:
 
@@ -63,8 +61,8 @@ and run `atlas dev`. Postgres and Redis come up, the migration runs first, the A
 
 ## Where to start
 
-1. [Install Atlas](installation.md), from a release or from source.
-2. Follow the [Quickstart](quickstart.md): `atlas init`, edit, `atlas dev`.
+1. [Install Atlas](installation.md), open your project and ask for something: [Getting started](getting-started.md).
+2. To have Atlas start your project's services, follow the [Quickstart](quickstart.md): `atlas init`, edit, `atlas dev`.
 3. Skim [Concepts](concepts.md) to learn the vocabulary (projects, spaces, worktrees, services, actions, hostd).
 4. Look things up in [Configuration](configuration.md) and the [CLI reference](cli.md).
 

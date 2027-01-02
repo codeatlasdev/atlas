@@ -64,7 +64,7 @@ export async function renderCut(film: Film, source: Cut, opts: RenderOpts = {}):
 	void lint;
 	const out = opts.out ?? join(OUT, film.id);
 	mkdirSync(out, { recursive: true });
-	const work = join(BUILD, film.id, `${cut.aspect.replace(":", "x")}-work`);
+	const work = join(BUILD, film.id, `${cut.out}-work`);
 	mkdirSync(work, { recursive: true });
 	const picture = join(work, "picture.mp4");
 	// HyperFrames renders a high-quality intermediate (CRF 14); the delivery file is encoded once here at film.crf with a
@@ -92,7 +92,7 @@ export async function renderCut(film: Film, source: Cut, opts: RenderOpts = {}):
 		await add(`${cut.out}.vtt`);
 	}
 	if (!opts.minimal && !opts.draft) {
-		await ffmpeg(["-i", mp4, "-c:v", "libvpx-vp9", "-crf", "33", "-b:v", "0", "-row-mt", "1", "-c:a", "libopus", "-b:a", "128k", join(out, `${cut.out}.webm`)]);
+		await ffmpeg(["-i", mp4, "-c:v", "libvpx-vp9", "-crf", "33", "-b:v", "0", "-row-mt", "1", "-tile-columns", "2", "-threads", "8", "-cpu-used", "3", "-c:a", "libopus", "-b:a", "128k", join(out, `${cut.out}.webm`)]);
 		await add(`${cut.out}.webm`);
 		assertDelivered(`${cut.out}.webm`, await loudness(join(out, `${cut.out}.webm`)));
 		const at = Math.min(cut.poster ?? c.duration / 2, c.duration - 0.1);

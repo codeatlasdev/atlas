@@ -7,7 +7,7 @@ studio/
   films/<id>/film.ts       a film: cuts (aspect ratios), scene list, narration lines, chapters, music
   src/
     lib/types.ts           THE contract (Film, Cut, Scene, …). Read it first.
-    scenes/                scene builders: title, code, app, terminal (+ base.ts: field, fades, title block)
+    scenes/                scene builders: stage (the product film), title, code, app, terminal (+ base.ts: field, fades, title block)
     compile.ts             Film cut -> HyperFrames project in .build/<film>/<aspect>/ (pure function of data + asset hashes)
     prepare.ts             crop/scale/trim recordings into small H.264 proxies, cached by input hash
     render.ts              compile -> `hyperframes check` -> render -> mix -> mux -> webm/vtt/poster/sprite
@@ -28,6 +28,7 @@ studio/
 | `bun studio preview <film> [--aspect 9:16] [--open]` | Compiles, serves HyperFrames Studio on :3002, rebuilds on save of film.ts / scenes / brand. |
 | `bun studio render <film> [--aspect …] [--cut <out>] [--draft]` | Full render to `studio/out/<film>/` (mp4, webm, vtt, poster, scrub sprite, `*.report.json` with measured duration/LUFS/hashes). `--draft` is a fast low-quality silent-quality pass. |
 | `bun studio voice <film> [--offline] [--models]` | Synthesize narration. Cached by hash of (line id, voice, model, settings, text); only changed lines hit the API. `--models` lists the account's TTS models (the film pins `model`; bump it deliberately). |
+| `bun studio music <film> [--force]` | The film's music bed from its `music.plan` (ElevenLabs Music), cached under `music:<name>`; `--force` takes another. Then set `DROP` in the film to the second its band really comes in. |
 | `bun studio capture app <scene>` / `tui <take>` / `list` | Record the real app or the vhs take into `.cache/` and register it (sha256) in `.cache/manifest.json`. |
 | `bun studio assets [list\|verify\|import <dir>]` | Inspect or verify the manifest; `import` seeds it from the 1.0 working dir. |
 | `bun studio publish <film> [--release vX.Y.Z] [--stills]` | Lints the render first and **refuses on errors**, then copies renders into `site/public/media/`, writes `manifest.json` (content hashes) and `film-chapters.json`; `--release` also `gh release upload`s the mp4/webm. `--stills` publishes only the posters (and their manifest entries). |
@@ -44,6 +45,15 @@ studio/
 3. If the scene needs new footage: `bun studio capture app <scene>` (adds `rec:<scene>` to the manifest).
 4. Move the narration: `voice.lines[].at` is the second a line starts; `chapters[].t` is the site player's chapter list. `publish` writes them to `site/public/media/film-chapters.json`; the site reads that file, so you never edit `site/src/data/film.ts` by hand.
 5. `bun studio preview <film>` to look, `bun studio check` before you finish.
+
+## The product film: `films/tour`
+
+Told by Lia, a crewmate of the app, in English and Portuguese from ONE function (`tour(lang)`), so the two cuts never drift. It sells what changes for the person, in plain words: no feature list, no numbers, no terms a newcomer would have to look up.
+
+1. **Words** are in `films/tour/words.ts`: `said` is the line with how it is said (Eleven v4 tags such as `[deadpan]`, `[whispers]`); captions show it without the tags. Lia has one designed voice per language (`VOICE`). After changing a line, run `bun studio voice tour` and update that line's `CUES` (the second a word falls on, which pictures wait for).
+2. **The app** in it is the real one over a sample project: `bun run site:shots --takes`, then `bun studio assets add rec:window/<take>-<locale> studio/.cache/window/<take>-<locale>.mp4`. What happens in a take is in `apps/desktop/gallery/window/scenes.ts`.
+3. **A `stage` scene** is a list of props (`face`, `app`, `words`, `window`, `logo`, `drawing`) with `enter`, `leave` and `moves` in scene seconds. A face with `talks` moves its mouth with the narration, by its measured loudness; `app` has a `camera` and a `pointer`.
+4. `bun studio render tour --cut tour-pt-br --draft` (about a minute), look at the frames, then render both cuts at the same time, `bun studio lint tour`, `bun studio publish tour`.
 
 ## Add a scene TYPE
 

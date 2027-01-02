@@ -1,15 +1,19 @@
 ---
 title: "Primeiros passos"
 source: getting-started.md
-source_sha: "07ae4d34d0b54207d2562bbb1389e437e4d47e52"
+source_sha: "70638257d7f16b52759812875b3ea89a57bdbeb0"
 translation: machine
 ---
 
 # Primeiros passos
 
-Três passos. Cada um leva à página completa quando você quiser os detalhes.
+Instale o app, abra o projeto e peça alguma coisa. Subir os serviços do projeto com o Atlas vem depois, e só se você quiser.
 
 ## 1. Instalar
+
+Baixe o app na [página de download](https://atlas.codeatlas.com.br/pt-br/download/), para macOS, Windows e Linux. Você também precisa de um dos agentes no computador, com a sua conta conectada: Claude Code, Codex, omp ou OpenCode.
+
+Prefere o terminal?
 
 ```bash
 curl -fsSL https://atlas.codeatlas.com.br/install.sh | sh
@@ -18,7 +22,13 @@ atlas version
 
 O instalador verifica o checksum da versão, coloca o `atlas` em `~/.atlas/bin` e configura o seu `PATH` (abra um novo shell depois). As versões prontas cobrem macOS em Apple silicon, Linux x86_64 e Windows x64. No Linux você também pode instalar um [.deb, .rpm, pacote Arch ou AppImage](installation.md#pacotes-para-linux), e no Windows você roda `irm https://atlas.codeatlas.com.br/install.ps1 | iex` no PowerShell ([Windows](installation.md#windows)). Instalação manual, atualizações e desinstalação: [Instalação](installation.md).
 
-## 2. Descrever a stack
+## 2. Pedir alguma coisa
+
+Abra o Atlas. Na primeira vez, ele procura os seus projetos (ou você adiciona uma pasta) e pergunta qual agente os novos chats usam. Depois escreva o que você quer na caixa de mensagem, com as suas palavras. O agente trabalha, pergunta antes de ações arriscadas e mostra o que mudou. Veja o [App desktop](desktop.md).
+
+## 3. Opcional: descrever a stack
+
+O Atlas também sobe os serviços do projeto, na ordem certa, e fica de olho neles.
 
 Na raiz do projeto:
 
@@ -53,7 +63,7 @@ infra:
 
 O `atlas config check` valida o arquivo e mostra todos os erros de uma vez. Cada campo está documentado em [Configuração](configuration.md).
 
-## 3. Rodar
+## 4. Rodar
 
 ```bash
 atlas dev

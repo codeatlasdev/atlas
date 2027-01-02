@@ -14,6 +14,7 @@
     "test": "bun scripts/test.ts",
     "ui:check": "bun run icons && bun gallery/run.ts",
     "ui:see": "bun run icons && bun gallery/see.ts",
+    "site:shots": "bun run icons && bun gallery/window/shoot.ts",
     "chat:bench": "bun gallery/chat-bench/bench.ts",
     "chat:recording": "bun gallery/session-recording.ts",
     "test:one-process-job": "bun run icons && bun run i18n:compile && svelte-kit sync && bun scripts/test-one-process.ts",

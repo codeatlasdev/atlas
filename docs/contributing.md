@@ -371,16 +371,16 @@ A notification, the Dock and Cmd-Tab all show the **bundle's** `icon.icns` (Taur
 
 ## Making videos
 
-Every published video (the film on the website, its vertical cut, release videos) is built from code in [`studio/`](https://github.com/codeatlasdev/atlas/tree/main/studio). A film is typed data in `studio/films/<id>/film.ts`; [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache-2.0) renders it and `ffmpeg` mixes the audio, so a rebuild is deterministic and works on a laptop or in CI. The engine choice, with the licensing reasoning, is in [`studio/DECISION.md`](https://github.com/codeatlasdev/atlas/blob/main/studio/DECISION.md); agent-oriented notes are in [`studio/AGENTS.md`](https://github.com/codeatlasdev/atlas/blob/main/studio/AGENTS.md).
+Every published video (the film on the website, release videos) is built from code in [`studio/`](https://github.com/codeatlasdev/atlas/tree/main/studio). A film is typed data in `studio/films/<id>/film.ts`; [HyperFrames](https://github.com/heygen-com/hyperframes) (Apache-2.0) renders it and `ffmpeg` mixes the audio, so a rebuild is deterministic and works on a laptop or in CI. The engine choice, with the licensing reasoning, is in [`studio/DECISION.md`](https://github.com/codeatlasdev/atlas/blob/main/studio/DECISION.md); agent-oriented notes are in [`studio/AGENTS.md`](https://github.com/codeatlasdev/atlas/blob/main/studio/AGENTS.md).
 
 You need `bun`, `ffmpeg`/`ffprobe` and, for the TUI take, [`vhs`](https://github.com/charmbracelet/vhs). Recordings, takes, voice and music are **not in git**: they live in `studio/.cache/` (see its manifest with `bun studio assets`) and the published files are fetched with `scripts/fetch-media.ts`.
 
 ```bash
 bun install                                    # once, at the repo root (workspace)
 bun studio check                               # typecheck, brand tokens, film data, 1 s-per-scene smoke render, determinism
-bun studio preview atlas-1-0                   # live preview; rebuilds when you save film.ts or a scene
-bun studio render atlas-1-0 [--aspect 9:16]    # full render -> studio/out/atlas-1-0/ (mp4, webm, vtt, poster, scrub sprite, report)
-bun studio publish atlas-1-0                   # copy into site/public/media with content hashes + film-chapters.json
+bun studio preview tour                        # live preview; rebuilds when you save film.ts or a scene
+bun studio render tour [--cut tour-pt-br]      # full render -> studio/out/tour/ (mp4, webm, vtt, poster, scrub sprite, report)
+bun studio publish tour                        # copy into site/public/media with content hashes + tour*-chapters.json
 bun studio release unreleased --as 1.1 --draft # "What's new" video from the notes in changes/ (16:9 + 9:16)
 ```
 

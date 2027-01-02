@@ -7,7 +7,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { FONT, ROOT_VARS } from "./brand/tokens.ts";
+import { FONT, GROUND, ROOT_VARS } from "./brand/tokens.ts";
 import { assetPath } from "./lib/assets.ts";
 import { sha256 } from "./lib/exec.ts";
 import { BUILD, STUDIO, StudioError } from "./lib/paths.ts";
@@ -15,11 +15,13 @@ import { ASPECTS, type Cut, type Film, type Overlay, type Scene } from "./lib/ty
 import { cameraProxySize } from "./camera/proxy.ts";
 import type { CaptionCue } from "./camera/types.ts";
 import { burnedCaptionsFor, captionSidecar } from "./captions/html.ts";
-import { prepareApp, prepareTerminal, type Proxy } from "./prepare.ts";
+import { speech, type Spoken } from "./audio/speech.ts";
+import { prepareApp, prepareTake, prepareTerminal, type Proxy } from "./prepare.ts";
 import { buildApp, placeBox } from "./scenes/app.ts";
 import { type BuildCtx, fadesJs, fieldCss, fieldHtml, fieldJs, type SceneOutput } from "./scenes/base.ts";
 import { buildCode } from "./scenes/code.ts";
 import { buildTerminal } from "./scenes/terminal.ts";
+import { buildStage } from "./scenes/stage.ts";
 import { buildTitle } from "./scenes/title.ts";
 
 const GSAP = "https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js";
@@ -50,7 +52,7 @@ const num = (n: number) => +n.toFixed(4);
 
 export async function compile(film: Film, cut: Cut, opts: CompileOpts = {}): Promise<Compiled> {
 	const aspect = ASPECTS[cut.aspect];
-	const dir = opts.dir ?? join(BUILD, film.id, cut.aspect.replace(":", "x"));
+	const dir = opts.dir ?? join(BUILD, film.id, cut.out);
 	rmSync(dir, { recursive: true, force: true });
 	mkdirSync(join(dir, "compositions"), { recursive: true });
 	mkdirSync(join(dir, "assets"), { recursive: true });
@@ -78,15 +80,16 @@ export async function compile(film: Film, cut: Cut, opts: CompileOpts = {}): Pro
 	let t = 0;
 	for (const s of scenes) {
 		const x = s.transitionIn;
-		if (x?.type === "crossfade") t = Math.max(0, t - x.duration);
+		if (x?.type === "crossfade" || x?.type === "iris") t = Math.max(0, t - x.duration);
 		starts[s.id] = num(t);
 		t += s.duration;
 	}
 	const duration = num(t);
 
+	const voice = cut.voice && scenes.some((s) => s.type === "stage") ? await speech(cut.voice) : [];
 	const hosts: string[] = [];
 	for (const [i, s] of scenes.entries()) {
-		const out = await buildScene(s, ctx, film, dir, copied);
+		const out = await buildScene(s, ctx, film, dir, copied, { start: starts[s.id]!, voice });
 		writeFileSync(join(dir, "compositions", `${s.id}.html`), sceneFile(s, out, ctx));
 		hosts.push(
 			`<div id="${s.id}" class="clip" data-composition-id="${s.id}" data-composition-src="compositions/${s.id}.html" data-start="${starts[s.id]}" data-duration="${s.duration}" data-track-index="${i % 2}" data-width="${aspect.w}" data-height="${aspect.h}"></div>`
@@ -106,7 +109,7 @@ export async function compile(film: Film, cut: Cut, opts: CompileOpts = {}): Pro
 	return { dir, duration, hash, starts, width: aspect.w, height: aspect.h, ...(burned ? { captionCues: captionSidecar(burned.layout.cues) } : {}) };
 }
 
-async function buildScene(s: Scene, ctx: BuildCtx, film: Film, dir: string, copied: Map<string, string>): Promise<SceneOutput> {
+async function buildScene(s: Scene, ctx: BuildCtx, film: Film, dir: string, copied: Map<string, string>, heard: { start: number; voice: Spoken[] }): Promise<SceneOutput> {
 	switch (s.type) {
 		case "title":
 			return buildTitle(s, ctx);
@@ -126,6 +129,11 @@ async function buildScene(s: Scene, ctx: BuildCtx, film: Film, dir: string, copi
 			const proxy = await prepareTerminal(s.viewport ? { ...s, width: s.viewport.w } : s, film.fps);
 			return buildTerminal(s, ctx, stage(proxy, dir, copied));
 		}
+		case "stage":
+			return buildStage(s, ctx, {
+				take: async (take, seconds) => stage(await prepareTake(take, seconds, film.fps), dir, copied).file,
+				voice: heard.voice.map((v) => ({ ...v, at: num(v.at - heard.start) })),
+			});
 	}
 }
 
@@ -150,8 +158,7 @@ const fontFaces = `@font-face{font-family:"Archivo";src:url(assets/fonts/archivo
 @font-face{font-family:"JetBrains Mono";src:url(assets/fonts/jetbrains-mono-var.woff2) format("woff2");font-weight:100 800}`;
 
 function sceneFile(s: Scene, out: SceneOutput, ctx: BuildCtx): string {
-	const bgKey = `bg:${s.bg ?? "a"}`;
-	const bg = ctx.asset(assetPath(bgKey));
+	const field = s.ground ? `<div style="position:absolute;inset:0;background:${GROUND[s.ground]}"></div>` : fieldHtml(ctx.asset(assetPath(`bg:${s.bg ?? "a"}`)));
 	const D = s.duration;
 	return `<!doctype html>
 <html><head><meta charset="utf-8"></head><body>
@@ -165,14 +172,14 @@ ${out.css}
 </style>
 <div id="root" data-composition-id="${s.id}" data-width="${ctx.aspect.w}" data-height="${ctx.aspect.h}">
 <div id="root-fade">
-${fieldHtml(bg)}
+${field}
 ${out.html}
 </div>
 </div>
 <script>
 const D=${D};
 const tl=gsap.timeline({paused:true});
-${fieldJs(s.zoom ?? 0, D)}
+${s.ground ? "" : fieldJs(s.zoom ?? 0, D)}
 ${out.js}
 ${fadesJs(s)}
 window.__timelines["${s.id}"]=tl;

@@ -14,8 +14,8 @@ export interface ElevenModel {
 	can_do_text_to_speech?: boolean;
 }
 
-/** The text actually sent: delivery tag, a space, the line. */
-export const spokenText = (v: VoiceSpec, l: NarrationLine) => `${v.tag} ${l.text}`;
+/** The text actually sent: the film's delivery tag, if any, and the line as it is to be said. */
+export const spokenText = (v: VoiceSpec, l: NarrationLine) => [v.tag, l.said ?? l.text].filter(Boolean).join(" ");
 
 /**
  * Cache key of one line's audio. Everything that changes the sound is in it, plus the line id: speech synthesis is not

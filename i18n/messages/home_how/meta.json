@@ -1,0 +1,21 @@
+{
+	"home_how_ask_alt": "Alt text of the animation of a chat in the app.",
+	"home_how_ask_dev": "The same benefit for developers, in one or two sentences, with a link to the docs.",
+	"home_how_ask_text": "Text of the first benefit.",
+	"home_how_ask_title": "Title of the first benefit: you ask in plain words.",
+	"home_how_dev": "Small label before the developer version of each benefit.",
+	"home_how_loop_pause": "Button over the animation, for screen readers.",
+	"home_how_loop_play": "Button over the paused animation, for screen readers.",
+	"home_how_night_alt": "Alt text of the crewmate screenshot.",
+	"home_how_night_dev": "The same benefit for developers, with a link to the docs.",
+	"home_how_night_text": "Text of the fourth benefit. Keep the word crewmate.",
+	"home_how_night_title": "Title of the fourth benefit: crewmates on a server keep working.",
+	"home_how_see_alt": "Alt text of the project screenshot.",
+	"home_how_see_dev": "The same benefit for developers, with a link to the docs.",
+	"home_how_see_text": "Text of the second benefit.",
+	"home_how_see_title": "Title of the second benefit: one list of what waits for the person.",
+	"home_how_yes_alt": "Alt text of the permission screenshot.",
+	"home_how_yes_dev": "The same benefit for developers, with a link to the docs.",
+	"home_how_yes_text": "Text of the third benefit. Describes the default mode, which asks.",
+	"home_how_yes_title": "Title of the third benefit: agents ask before risky actions."
+}

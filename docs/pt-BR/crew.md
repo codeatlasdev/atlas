@@ -1,5 +1,6 @@
 ---
 title: "Atlas Crew"
+description: "Rode agentes de IA com nome (crewmates) 24 horas por dia no seu próprio servidor Linux, pelo Atlas Desktop, pelo celular, pelo Telegram ou por um webhook."
 source: crew.md
 source_sha: 26c6fdf701c942c2d8b755a0faec6aafa38445e4
 translation: machine

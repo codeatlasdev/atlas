@@ -19,7 +19,7 @@ const url = (path: string) => new URL(path, SITE.url).href;
 export const markdownPath = (slug: string, locale: Locale): string => localizePath(`/docs/${slug}.md`, locale);
 
 const POSITIONING =
-	"Atlas is a free, open-source tool that starts your project's services once per git worktree, so each coding agent has its own running app: its own ports, services started in order, health checks, logs and restart over MCP. A database is not copied by itself. Atlas also has a desktop app, agents that work on your own Linux server (Atlas Crew), a phone app and deploys.";
+	"Atlas is a free, open-source app for macOS, Windows and Linux to work with several AI coding agents (Claude Code, Codex, omp, OpenCode) on one screen: ask in plain words, see which agent needs you, and approve what matters. Each task can run in its own git worktree with its own running copy of the project: own ports, services started in order, health checks, logs and restart over MCP (a database is not copied by itself). Agents can also work around the clock on your own Linux server (Atlas Crew), and a phone app, in preview, follows them. No account, no telemetry. In alpha. By CodeAtlas; not related to MongoDB Atlas, the Atlas schema tool (atlasgo.io) or OpenAI's Atlas browser.";
 
 const FACTS = [
 	`Source: ${SITE.github} (MIT or Apache-2.0). Releases: ${SITE.releases}`,

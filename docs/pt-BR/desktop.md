@@ -1,5 +1,6 @@
 ---
 title: "App desktop"
+description: "Atlas Desktop: spaces, worktrees, agentes, revisão, navegador embutido, hosts SSH e atalhos."
 source: desktop.md
 source_sha: "7f844ce0eab3bd37077efc7cb1cc4ababd23eeab"
 translation: machine

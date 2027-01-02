@@ -1,5 +1,6 @@
 ---
 title: "Configuração dos agentes"
+description: "Conecte o Atlas ao omp, ao Claude Code e ao Codex com um comando: servidor MCP, skills e hooks."
 source: agents.md
 source_sha: 2ae352ae59adb0c84a36664f9ad970537a793249
 translation: machine

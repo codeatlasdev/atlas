@@ -1,5 +1,6 @@
 ---
 title: "Instalação"
+description: "Instale o Atlas no macOS, no Windows ou no Linux, atualize ou compile a partir do código."
 source: installation.md
 source_sha: "3889fbb41d2389c3b380e27f7b58e1c5dc6673ad"
 translation: machine

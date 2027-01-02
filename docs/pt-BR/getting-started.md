@@ -1,5 +1,6 @@
 ---
 title: "Primeiros passos"
+description: "Instale o Atlas, peça algo a um agente e deixe o Atlas rodar o seu projeto."
 source: getting-started.md
 source_sha: "70638257d7f16b52759812875b3ea89a57bdbeb0"
 translation: machine

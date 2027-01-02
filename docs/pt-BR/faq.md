@@ -1,7 +1,8 @@
 ---
 title: "FAQ"
+description: "Respostas curtas para o que as pessoas perguntam primeiro."
 source: faq.md
-source_sha: "b893e7b66041f22d0eba2e53369820d7a35d228c"
+source_sha: "7a33c9a31ab1295879506ee562afd8d4c326cbd0"
 translation: machine
 ---
 
@@ -9,7 +10,7 @@ translation: machine
 
 ## O que é o Atlas, em uma frase?
 
-Uma ferramenta que sobe os serviços do seu projeto uma vez por git worktree, para cada agente de programação ter o próprio app rodando, com portas, ordem de subida, saúde, logs e reinício via MCP ([como](worktree-environments.md)).
+Um app para trabalhar com vários agentes de código numa tela só: peça com as suas palavras, veja quem precisa de você e aprove o que importa. Cada tarefa pode ter a própria cópia do projeto, com o próprio app rodando ([como](worktree-environments.md)).
 
 ## Qual é a diferença para o Conductor, o Paseo ou o modo worktree do próprio agente?
 

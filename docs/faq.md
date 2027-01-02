@@ -7,7 +7,7 @@ description: "Short answers to the questions people ask first."
 
 ## What is Atlas, in one sentence?
 
-A tool that starts your project's services once per git worktree, so each coding agent has its own running app, with ports, start order, health, logs and restart over MCP ([how](worktree-environments.md)).
+An app for working with several AI coding agents on one screen: ask in your own words, see who needs you, and approve what matters. Each task can have its own copy of the project with its own running app ([how](worktree-environments.md)).
 
 ## How is it different from Conductor, Paseo or an agent's own worktree mode?
 

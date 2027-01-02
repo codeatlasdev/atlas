@@ -1,11 +1,14 @@
 ---
-title: "Comparação"
+title: "Conductor, Paseo, Orca e Claude Squad comparados"
+description: "Conductor, Paseo, Orca, Vibe Kanban, Claude Squad e Atlas comparados: qual dá a cada agente de código as próprias portas e serviços rodando, com link para cada fonte."
 source: comparison.md
-source_sha: "11eb1c5f9403de6c54af9cfd4dd8ad683a25c035"
+source_sha: "a38b9b5ae64cd5fe3e4b9b851550f13bd9aa8849"
 translation: machine
 ---
 
-# Comparação
+# Ferramentas que rodam vários agentes de código, comparadas
+
+Vem do Conductor? Há uma [página para isso](conductor-alternative.md).
 
 ## Ferramentas de worktree para agentes
 

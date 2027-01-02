@@ -54,6 +54,8 @@
 		showDiscover,
 	} from "./sidebar/projects.ts";
 	import { placeOf, stepLabel } from "./sidebar/model.ts";
+	import { heldBy } from "#lib/shell/side/held.ts";
+	import { insideOf } from "#lib/shell/side/inside.ts";
 	import { sidebar } from "./sidebar/state.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 
@@ -337,13 +339,13 @@
 			{#each others as r (r.id)}{@render project(r)}{/each}
 		{/if}
 		{#if unused.length}
-			{@render group("unused", m.sidebar_group_unused(), unused.length)}
+			{@render group("unused", m.sidebar_group_unused(), unused)}
 			{#if sidebar.openGroups.unused || filtering}
 				{#each unused as r (r.id)}{@render project(r)}{/each}
 			{/if}
 		{/if}
 		{#if gone.length}
-			{@render group("gone", m.sidebar_not_found(), gone.length)}
+			{@render group("gone", m.sidebar_not_found(), gone)}
 			{#if sidebar.openGroups.gone || filtering}
 				<p class="hint">{m.sidebar_group_gone_note()}</p>
 				<button class="clear" onclick={removeAllMissing}>{m.sidebar_group_gone_action()}</button>
@@ -384,9 +386,15 @@
 	{@render creating(r.id)}
 {/snippet}
 
-{#snippet group(key: "unused" | "gone", label: string, count: number)}
+{#snippet group(key: "unused" | "gone", label: string, projects: ProjectView[])}
 	{@const open = sidebar.openGroups[key] || filtering}
-	<SideSection {label} {count} {open} ontoggle={() => (sidebar.openGroups[key] = !open)} />
+	<SideSection
+		{label}
+		count={projects.length}
+		{open}
+		held={open ? undefined : heldBy(projects.flatMap((r) => rowsOf(r.id)).map(insideOf.row))}
+		ontoggle={() => (sidebar.openGroups[key] = !open)}
+	/>
 {/snippet}
 
 {#snippet creating(repoId: string)}

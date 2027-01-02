@@ -9,6 +9,8 @@
 	import { crewView } from "#lib/crew/crewView.svelte.ts";
 	import { m } from "#lib/i18n/m.ts";
 	import { crew } from "#lib/stores/crew.svelte.ts";
+	import { heldBy } from "#lib/shell/side/held.ts";
+	import { insideOf } from "#lib/shell/side/inside.ts";
 	import type { OpenRow } from "#lib/stores/openAgents.ts";
 	import { ws } from "#lib/stores/workspace.svelte.ts";
 	import { dragItem, dropItem } from "./drag.ts";
@@ -39,6 +41,8 @@
 			),
 	);
 	let over = $state<string | null>(null);
+	const held = (chats: OpenRow[], mates: ReturnType<typeof inside>["mates"]) =>
+		heldBy([...chats.map(insideOf.row), ...mates.map((e) => insideOf.crewmate(e.hostKey, e.crewmate, on))]);
 
 	const onPage = $derived(ws.view === "crew" && crewView.value === "chat" && crewNav.panel === null);
 	const on = (hostKey: string, id: string) =>
@@ -63,6 +67,7 @@
 			icon={f.icon}
 			{open}
 			count={chats.length + mates.length}
+			held={open ? undefined : held(chats, mates)}
 			ontoggle={() => void folders.toggle(root, f)}
 		>
 			{#snippet menu()}

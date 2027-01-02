@@ -38,6 +38,7 @@
 			label={m.sidebar_loose_files_files()}
 			count={loose.recent.length}
 			{open}
+			held={open ? undefined : { current: ws.view === "file" && loose.recent.includes(loose.active!), mark: null }}
 			ontoggle={() => (open = !open)}
 		/>
 		{#if open}

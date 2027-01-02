@@ -5,6 +5,8 @@
 	import { pushZones } from "#lib/shell/nativeSwipe.ts";
 	import { edgesOf } from "#lib/shell/scrollable.ts";
 	import ProjectIcon from "#lib/shell/ProjectIcon.svelte";
+	import HeldSign from "#lib/shell/side/HeldSign.svelte";
+	import { heldBy } from "#lib/shell/side/held.ts";
 	import ServerFace from "#lib/shell/side/ServerFace.svelte";
 	import AddTile from "#lib/shell/side/AddTile.svelte";
 	import PointerMenu, { type PointerMenuItem } from "#lib/components/PointerMenu.svelte";
@@ -95,6 +97,17 @@
 				? [server.name, ...server.words].join(" · ")
 				: [called(named!), ...doing(named!.id)].join(" · "),
 	);
+	/** Folded, the strip keeps the other projects and servers out of sight: what waits or works there is still said. */
+	const hidden = $derived.by(() => {
+		if (open || !live) return undefined;
+		const elsewhere = [
+			...shell.spaceIds.filter((id) => id !== named?.id).map((id) => live!.doingIn(id)),
+			...servers.filter((s) => s !== server).map((s) => s.doing),
+		];
+		return heldBy(
+			elsewhere.map((d) => ({ mark: d?.waiting ? "waiting" : d?.working ? "working" : null })),
+		);
+	});
 	const titleKeys = $derived(!open && named ? keysOf(named.id) : undefined);
 	/** A tile's tooltip: its full name, what happens there and its keys. */
 	const tip = (words: string[], keys?: string) => [words.join(" · "), keys].filter(Boolean).join(" ");
@@ -230,6 +243,7 @@
 					{/if}
 				{/if}
 				<span class="title">{title}</span>
+				<HeldSign held={hidden} />
 				{#if titleKeys}<span class="keys">{titleKeys}</span>{/if}
 			</button>
 			{#if !open}{@render add(true)}{/if}

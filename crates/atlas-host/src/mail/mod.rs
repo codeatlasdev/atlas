@@ -277,6 +277,7 @@ pub(crate) fn report(
             channel: None,
             id: atlas_core::sys::random_hex(4)?,
             client_id: Some(client_id.to_string()),
+            level: None,
             not_before: 0,
             from: store::Party {
                 name: from.1,
@@ -679,6 +680,10 @@ fn list(
             .filter(|m| !(inbox && store.quiet && !m.from.is_person()))
             .cloned()
             .collect();
+        if inbox && matches!(caller, Caller::Agent(_)) {
+            let rows = directory::rows(hub, store, None);
+            found = deliver::still_allowed(hub, store, &rows, found);
+        }
         found.sort_by_key(|m| (m.sent_at, m.id.clone()));
         found.drain(..found.len().saturating_sub(LISTED));
         for m in &found {
@@ -703,12 +708,17 @@ fn list(
     })
 }
 
+/// Whether a person stopped the talk between agents. Takes no lock: a chat asks while it holds its own.
+pub(crate) fn quiet_on(hub: &Hub) -> bool {
+    hub.dir.join("mail/quiet.json").exists()
+}
+
 /// `mail_quiet`: anyone may stop the talk; only a person lets it start again.
-fn quiet(hub: &Hub, caller: &Caller, on: Option<bool>) -> Result<Value, Failure> {
+fn quiet(hub: &Arc<Hub>, caller: &Caller, on: Option<bool>) -> Result<Value, Failure> {
     if on == Some(false) {
         person_only(caller)?;
     }
-    hub.mail.with(hub, |store| {
+    let out = hub.mail.with(hub, |store| {
         if let Some(on) = on {
             let by = match caller {
                 Caller::Person => PERSON,
@@ -720,5 +730,10 @@ fn quiet(hub: &Hub, caller: &Caller, on: Option<bool>) -> Result<Value, Failure>
             hub.broadcast(json!({"ev": "mail_quiet", "on": on}).to_string());
         }
         Ok(json!({"quiet": store.quiet}))
-    })
+    });
+    // Outside the store's lock: a chat that goes on reads it.
+    if on == Some(false) && out.is_ok() {
+        crate::chat::go_on(hub);
+    }
+    out
 }

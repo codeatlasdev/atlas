@@ -43,6 +43,7 @@ fn message(from: Party, to: &Row, state: State) -> Message {
         expires_at: 1_798_675_200_000,
         state,
         reason: None,
+        level: None,
         not_before: 0,
         nudged: false,
         delivered_at: None,
@@ -229,4 +230,29 @@ fn what_was_kept_is_read_back_by_the_next_hostd() {
         again.messages["9f2c11aa"].text,
         "main is red: do not land yet"
     );
+}
+
+// Agents talk with no limit, so ended messages are forgotten while hostd runs, not only when it loads.
+#[test]
+fn ended_messages_do_not_pile_up_while_hostd_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::load(dir.path(), 0);
+    let to = row("wt/omp", "pane:b:omp", "idle", false);
+    let now = 100 * 24 * 3_600_000;
+    for i in 0..2_100_u64 {
+        let mut m = message(Party::person(), &to, State::Read);
+        (m.id, m.sent_at) = (format!("r{i}"), now - 10_000 + i);
+        store.put(m).unwrap();
+    }
+    let mut old = message(Party::person(), &to, State::Read);
+    (old.id, old.sent_at) = ("old".into(), now - 8 * 24 * 3_600_000);
+    store.put(old.clone()).unwrap();
+    let mut open = old;
+    (open.id, open.state) = ("open".into(), State::Waiting);
+    store.put(open).unwrap();
+    store.prune(now);
+    assert_eq!(store.messages.len(), 2_001);
+    assert!(store.messages.contains_key("open") && store.messages.contains_key("r2099"));
+    assert!(!store.messages.contains_key("old") && !store.messages.contains_key("r0"));
+    assert_eq!(Store::load(dir.path(), now).messages.len(), 2_001);
 }

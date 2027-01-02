@@ -145,7 +145,7 @@ fn worktree_of(cwd: &str) -> String {
     let path = Path::new(cwd);
     let root = crate::agents::place::checkout(path).unwrap_or_else(|| path.to_path_buf());
     root.file_name()
-        .map(|n| n.to_string_lossy().replace([' ', '@'], "-"))
+        .map(|n| atlas_core::agents::clean_name(&n.to_string_lossy()))
         .unwrap_or_else(|| "root".into())
 }
 
@@ -182,10 +182,11 @@ pub(crate) fn rename(
                 .iter()
                 .any(|(k, held)| k != key && held.name == n)
     };
-    let name = std::iter::once(name.to_string())
-        .chain((2..).map(|i| format!("{name} {i}")))
+    let name = atlas_core::agents::clean_name(name);
+    let name = std::iter::once(name.clone())
+        .chain((2..).map(|i| format!("{name}-{i}")))
         .find(|n| !taken(n))
-        .unwrap_or_else(|| name.to_string());
+        .unwrap_or_else(|| name.clone());
     store.names.insert(
         key.to_string(),
         Named {
@@ -392,19 +393,24 @@ fn row_of(s: Seen, name: String, worktree: String) -> Row {
     }
 }
 
-/// The chat named `who` that [`rows`] left out for not being used in a day.
-pub(crate) fn unlisted_chat(hub: &Hub, store: &Store, who: &str) -> Option<Row> {
+/// The chat `conversation` as a row, listed or not; `None` when there is none.
+pub(crate) fn chat_row(hub: &Hub, store: &mut Store, conversation: &str) -> Option<Row> {
+    let seen = seen_chat(crate::chat::facts(hub, conversation, None)?, None);
+    let worktree = worktree_of(&seen.cwd);
+    let (name, _) = name_of(store, &seen.key, &worktree, &seen.engine);
+    Some(row_of(seen, name, worktree))
+}
+
+/// The chat `who` names when it is left out of the list: one nobody used in a day.
+pub(crate) fn unlisted_chat(hub: &Hub, store: &mut Store, who: &str) -> Option<Row> {
     let conversation = store
         .names
         .iter()
         .filter(|(_, n)| n.name == who && n.ended_day.is_none())
-        .find_map(|(k, _)| k.strip_prefix("chat:"))?;
-    let seen = seen_chat(
-        crate::chat::facts(hub, conversation, None).filter(|c| !c.released)?,
-        None,
-    );
-    let worktree = worktree_of(&seen.cwd);
-    Some(row_of(seen, who.to_string(), worktree))
+        .find_map(|(k, _)| k.strip_prefix("chat:"))
+        .map(str::to_string)?;
+    crate::chat::facts(hub, &conversation, None).filter(|c| !c.released)?;
+    chat_row(hub, store, &conversation)
 }
 
 /// End the names of sessions that are gone and forget those that ended before today.

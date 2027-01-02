@@ -38,6 +38,9 @@ pub struct Shown {
     pub text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from: Option<From>,
+    /// What the agent that wrote it could do without asking then; none where nothing is checked again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
 }
 
 /// The engine in an agent's name: `wt/claude-2@linux` is `claude`.
@@ -91,6 +94,7 @@ impl Shown {
         Some(Box::new(Self {
             text: m.text.clone(),
             from,
+            level: m.level,
         }))
     }
 }
@@ -169,6 +173,7 @@ mod tests {
     fn mail(text: &str, kind: Kind, reply_to: Option<&str>) -> Message {
         Message {
             channel: None,
+            level: None,
             id: "ab12".into(),
             client_id: None,
             from: Party {

@@ -175,7 +175,6 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         C::Info {} // Looking.
         | C::AtlasUpdateCheck {}
         | C::PtyList {}
-        | C::RunningList {}
         | C::PtyInfo { .. }
         | C::AgentStatusAll {}
         | C::AgentIntegrations {}
@@ -474,7 +473,9 @@ pub fn ability_of(cmd: &HostCmd) -> Ability {
         | C::CrewCall { .. }
         | C::Computer(_)
         | C::Folder(_)
-        | C::Channel(_) => Ability::Computer,
+        | C::Channel(_)
+        // It says every chat's folder and session.
+        | C::RunningList {} => Ability::Computer,
     }
 }
 
@@ -547,6 +548,11 @@ mod tests {
             .find(|r| r["role"] == "operator")
             .unwrap();
         assert_eq!(operator["can"], json!(["see", "task", "answer", "mode"]));
+        // It says every chat's folder and session, which nobody who only looks at a crew is shown.
+        assert_eq!(
+            ability_of(&cmd(json!({"cmd": "running_list"}))),
+            Ability::Computer
+        );
         assert!(
             operator["cannot"]
                 .as_array()

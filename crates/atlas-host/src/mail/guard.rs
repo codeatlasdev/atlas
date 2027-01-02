@@ -9,6 +9,7 @@ use serde_json::Value;
 use super::send::{may_write, put, sender};
 use super::who::{self, Agent};
 use super::{Caller, Put, caller, deliver, directory, person_only};
+use crate::chat::QueueOp;
 use crate::protocol::HostCmd;
 use crate::server::Hub;
 
@@ -50,14 +51,16 @@ pub(crate) async fn guard(
             HostCmd::PtyWrite { pty, .. } | HostCmd::PtyAttachRaw { pty, .. } => {
                 return Some(Err(crate::agent_input::refused(pty, "unknown").into()));
             }
-            HostCmd::Chat(C::ChatSend { .. } | C::ChatSteer { .. } | C::ChatTell { .. }) => {
-                return Some(Err(crate::chat::error::fail(
-                    crate::chat::error::FORBIDDEN,
-                    serde_json::json!({}),
-                    "atlas agent ls",
-                    "Atlas cannot tell which agent this is: it cannot write to a chat",
-                )));
-            }
+            HostCmd::Chat(
+                C::ChatSend { .. }
+                | C::ChatSteer { .. }
+                | C::ChatTell { .. }
+                | C::ChatAside { .. }
+                | C::ChatQueue {
+                    op: QueueOp::Remove { .. },
+                    ..
+                },
+            ) => return Some(Err(unproven())),
             _ => {}
         }
     }
@@ -90,14 +93,21 @@ pub(crate) async fn guard(
             agent?;
             Some(Err(crate::agent_input::refused(pty, "control_keys").into()))
         }
+        HostCmd::Chat(C::ChatSteer {
+            conversation,
+            client_id,
+            text,
+            shown,
+            ..
+        }) => {
+            let a = agent?;
+            // A message that waits is moved into the turn only by who wrote it.
+            not_its_own(hub, &a, conversation, client_id)
+                .or_else(|| may_say(hub, &a, conversation, text, shown))
+                .map(Err)
+        }
         HostCmd::Chat(
             C::ChatSend {
-                conversation,
-                text,
-                shown,
-                ..
-            }
-            | C::ChatSteer {
                 conversation,
                 text,
                 shown,
@@ -110,6 +120,13 @@ pub(crate) async fn guard(
                 ..
             },
         ) => may_say(hub, &agent?, conversation, text, shown).map(Err),
+        HostCmd::Chat(C::ChatAside { conversation, .. }) => {
+            may_reach(hub, &agent?, conversation).err().map(Err)
+        }
+        HostCmd::Chat(C::ChatQueue {
+            conversation,
+            op: QueueOp::Remove { client_id },
+        }) => not_its_own(hub, &agent?, conversation, client_id).map(Err),
         _ => None,
     }
 }
@@ -146,18 +163,62 @@ async fn agent_send(
     .unwrap_or_else(|e| Err(Failure::from(e.to_string())))
 }
 
+/// The refusal of an agent hostd cannot put a name to.
+fn unproven() -> Failure {
+    crate::chat::error::fail(
+        crate::chat::error::FORBIDDEN,
+        serde_json::json!({}),
+        "atlas agent ls",
+        "Atlas cannot tell which agent this is: it cannot write to a chat",
+    )
+}
+
+/// Why the agent `a` may not touch the queued message `client_id`: someone else wrote it.
+fn not_its_own(hub: &Arc<Hub>, a: &Agent, conversation: &str, client_id: &str) -> Option<Failure> {
+    let from = crate::chat::queued_from(hub, conversation, client_id)?;
+    let mine = hub.mail.with(hub, |store| {
+        let rows = directory::rows(hub, store, Some(a));
+        rows.into_iter().find(|r| r.key == a.key).map(|r| r.name)
+    });
+    (from.is_none() || from != mine).then(|| {
+        crate::chat::error::fail(
+            crate::chat::error::FORBIDDEN,
+            serde_json::json!({}),
+            "atlas chat open <conversation>",
+            "that message is not yours: an agent takes out only what it wrote",
+        )
+    })
+}
+
 /// Why the agent `a` may not type into `pty`, when another agent is there.
 fn may_type(hub: &Arc<Hub>, a: &Agent, pty: &str) -> Option<Failure> {
     let pane = hub.get(pty).ok()?.meta.scope.pane_key.clone()?;
     hub.mail.with(hub, |store| {
         let rows = directory::rows(hub, store, Some(a));
-        let me = rows.iter().find(|r| r.key == a.key)?;
+        let Some(me) = rows.iter().find(|r| r.key == a.key) else {
+            return Some(crate::agent_input::refused(pty, "unknown").into());
+        };
         let to = rows
             .iter()
             .find(|r| r.pane.as_deref() == Some(&pane) && r.key != a.key)?;
         may_write(store, me, to).err()?;
         let reason = if store.quiet { "quiet" } else { "more_power" };
         Some(crate::agent_input::refused(pty, reason).into())
+    })
+}
+
+/// The agent `a`'s name and level, when it may put something to the chat `conversation`.
+fn may_reach(hub: &Arc<Hub>, a: &Agent, conversation: &str) -> Result<(String, u8), Failure> {
+    let key = who::chat_key(conversation);
+    hub.mail.with(hub, |store| {
+        let rows = directory::rows(hub, store, Some(a));
+        let me = rows.iter().find(|r| r.key == a.key).ok_or_else(unproven)?;
+        // A chat out of the list is as much a chat; one that is not there says so itself.
+        let to = rows.iter().find(|r| r.key == key).cloned();
+        if let Some(to) = to.or_else(|| directory::chat_row(hub, store, conversation)) {
+            may_write(store, me, &to)?;
+        }
+        Ok((me.name.clone(), me.level))
     })
 }
 
@@ -169,22 +230,19 @@ fn may_say(
     text: &mut String,
     shown: &mut Option<Box<Shown>>,
 ) -> Option<Failure> {
-    let key = who::chat_key(conversation);
-    hub.mail.with(hub, |store| {
-        let rows = directory::rows(hub, store, Some(a));
-        let me = rows.iter().find(|r| r.key == a.key)?;
-        let to = rows.iter().find(|r| r.key == key)?;
-        if let Err(refused) = may_write(store, me, to) {
-            return Some(refused);
-        }
-        crate::chat::delegate::asked(hub, &a.key, conversation);
-        if !text.is_empty() {
-            *shown = Some(Box::new(Shown {
-                text: text.clone(),
-                from: Some(From::new(Role::Agent, &me.name)),
-            }));
-            *text = deliver::envelope_of(&me.name, text);
-        }
-        None
-    })
+    let (name, level) = match may_reach(hub, a, conversation) {
+        Ok(me) => me,
+        Err(refused) => return Some(refused),
+    };
+    crate::chat::delegate::asked(hub, &a.key, conversation);
+    // Pictures with no words are the agent's too. A steer of what waits carries neither.
+    *shown = Some(Box::new(Shown {
+        text: text.clone(),
+        from: Some(From::new(Role::Agent, &name)),
+        level: Some(level),
+    }));
+    if !text.is_empty() {
+        *text = deliver::envelope_of(&name, text);
+    }
+    None
 }

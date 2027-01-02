@@ -238,7 +238,7 @@ const TOOLS: &[ToolDef] = &[
     },
     ToolDef {
         name: "atlas_chat_queue",
-        description: "The messages waiting for a chat's turn to end: {items, paused}. With `op` edit, move, remove or resume it changes them (`resume` starts the next one). Changing is under the project's `agents: { chat }` policy.",
+        description: "The messages waiting for a chat's turn to end: {items, paused}. An agent takes out only what it queued (`op` remove); editing, moving and resuming the queue are the person's. Changing is under the project's `agents: { chat }` policy.",
         schema: super::chat::schema_queue,
         control: None,
     },

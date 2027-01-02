@@ -255,6 +255,21 @@ pub fn prompt_argv(flag: Option<&str>, prompt: Option<&str>) -> Vec<String> {
     v
 }
 
+/// The one rule for the name of an agent: letters and digits of any script, and `_ - . /`. Anything else becomes `-`,
+/// so a name holds no sentence and no line of its own where it is said (`atlas agent ls`, a session's introduction).
+pub fn clean_name(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            // The combining marks of a decomposed letter are part of it.
+            if c.is_alphanumeric() || "_-./".contains(c) || ('\u{300}'..='\u{36f}').contains(&c) {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

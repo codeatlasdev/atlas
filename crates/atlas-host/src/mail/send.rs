@@ -26,6 +26,14 @@ pub(super) enum Sender {
 }
 
 impl Sender {
+    /// What an agent of this computer that sends may do without asking.
+    fn level(&self) -> Option<u8> {
+        match self {
+            Self::Agent(row) | Self::Crewmate(row, _) => Some(row.level),
+            Self::Person | Self::Remote(_) | Self::Far(..) => None,
+        }
+    }
+
     fn party(&self) -> Party {
         match self {
             Self::Person => Party::person(),
@@ -89,6 +97,13 @@ pub(super) fn receiver(
         .find(|r| r.name == who)
         .or_else(|| rows.iter().find(mate))
         .or_else(|| only_far(rows, who))
+        // A name from before the rule of names, as the introduction says it.
+        .or_else(|| {
+            let mut said = rows
+                .iter()
+                .filter(|r| atlas_core::agents::clean_name(&r.name) == who);
+            said.next().filter(|_| said.next().is_none())
+        })
     {
         if let Some(id) = row.crewmate.as_deref()
             && crewmates::renamed(hub, id)
@@ -178,6 +193,14 @@ pub(super) fn may_write(store: &Store, from: &Row, to: &Row) -> Result<(), Failu
         ));
     }
     Ok(())
+}
+
+/// Whether the receiver of `m` may by now do more without asking than its sender could: it is then not handed over.
+pub(super) fn outgrown(m: &Message, rows: &[Row]) -> bool {
+    let Some(had) = m.level else { return false };
+    let row = |p: &Party| rows.iter().find(|r| p.key.as_ref() == Some(&r.key));
+    let from = row(&m.from).map_or(had, |r| r.level);
+    row(&m.to).is_some_and(|to| from < to.level)
 }
 
 /// How long a new message between agents waits before it is delivered. Only a runaway waits: the same text to the same
@@ -308,6 +331,7 @@ fn new_message(put: &Put, from: Party, to: Party, now: u64) -> Result<Message, F
         channel: None,
         id: atlas_core::sys::random_hex(4).map_err(|e| Failure::from(e.to_string()))?,
         client_id: put.client_id.clone(),
+        level: None,
         not_before: 0,
         from,
         to,
@@ -390,6 +414,9 @@ pub(super) fn put(hub: &Hub, sender: Sender, mut put: Put) -> Result<Value, Fail
         if let Err(refused) = verdict {
             keep_refused(hub, store, &mut m, &refused, now);
             return Err(refused);
+        }
+        if !answer && !m.read_only {
+            m.level = sender.level();
         }
         // The one answer to an open question is what the asker waits for: never held.
         let held = if by_agent && !answer {

@@ -985,4 +985,5 @@ curl -s -X POST "http://127.0.0.1:${ATLAS_HOOK_PORT}/hook/claude" -H "X-Atlas-Ho
     );
 }
 
+mod boundaries;
 mod team;

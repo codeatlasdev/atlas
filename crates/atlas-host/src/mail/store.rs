@@ -9,6 +9,8 @@ use atlas_core::fs::{Mode, write_atomic};
 use serde::{Deserialize, Serialize};
 
 /// How long a message that ended is kept.
+/// The most ended messages kept, whatever their age.
+const ENDED_MAX: usize = 2000;
 const KEEP_MS: u64 = 7 * 24 * 3_600_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +94,10 @@ pub(crate) struct Message {
     pub state: State,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// What its sender could do without asking when it was written: the receiver is checked against it again when the
+    /// message is handed over. None for the person's, an answer to a question and what a crewmate only looks at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<u8>,
     /// Not delivered before this: a runaway is slowed ([`super::send::held_ms`]). 0: at once.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub not_before: u64,
@@ -185,6 +191,24 @@ impl Store {
             names,
             quiet,
             crew_hidden,
+        }
+    }
+
+    /// Forget the ended messages that are old, and the oldest past [`ENDED_MAX`]: agents talk with no limit.
+    pub(crate) fn prune(&mut self, now: u64) {
+        let mut ended: Vec<(u64, String)> = self
+            .messages
+            .values()
+            .filter(|m| !m.open())
+            .map(|m| (m.sent_at, m.id.clone()))
+            .collect();
+        ended.sort_unstable();
+        let over = ended.len().saturating_sub(ENDED_MAX);
+        for (i, (sent_at, id)) in ended.into_iter().enumerate() {
+            if i < over || now.saturating_sub(sent_at) > KEEP_MS {
+                self.messages.remove(&id);
+                let _ = std::fs::remove_file(self.dir.join(format!("m-{id}.json")));
+            }
         }
     }
 

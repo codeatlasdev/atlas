@@ -293,6 +293,10 @@ Um ajudante Codex que pergunta roda os comandos de shell em um sandbox que não 
 | Esperando uma permissão, ou com uma linha que você digitou e não enviou | espera; nada é digitado | | |
 | Sessão terminada | recusada, com o comando que a retoma | | |
 
+As regras valem quando a mensagem é entregue, não só quando é enviada: uma que esperou enquanto o destinatário ganhava mais permissão é recusada nessa hora (`more_power`), e na fila de uma conversa ela fica para você. `atlas agent quiet on` também segura o que agentes deixaram na fila de uma conversa até ser desligado, e recusa que um agente inicie um ajudante, cujo relatório não poderia chegar.
+
+Um agente só escreve em uma conversa como ele mesmo: não edita, move nem retoma a fila, nem muda o que está digitado no compositor, e só retira o que ele mesmo enfileirou. Quem o Atlas não consegue identificar não escreve em nada. Um nome tem letras, dígitos e `_ - . /`.
+
 Uma pergunta (`atlas agent ask`) sempre pode ser respondida. O agente que recebeu a pergunta responde uma vez a quem perguntou, mesmo que quem perguntou possa fazer mais sem pedir permissão; a resposta é marcada como dado escrito por outro agente, não como ordem. Todo o resto que um agente que pede permissão envia a um que não pede é recusado: uma mensagem, uma pergunta, uma segunda resposta.
 
 Nada limita quantas mensagens os agentes trocam nem por quanto tempo. Só um descontrole é atrasado, nunca recusado, e o envio avisa (`slowed_secs`, e `why: slowed` enquanto espera): o mesmo texto para o mesmo agente espera 30 s a mais a cada vez (no máximo 5 minutos), e mais de 10 mensagens entre dois agentes em 10 segundos esperam 2 s a mais cada (no máximo um minuto). A única resposta a uma pergunta aberta nunca é retida. `atlas agent quiet on` para tudo isso.

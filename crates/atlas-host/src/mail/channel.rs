@@ -136,11 +136,13 @@ pub(crate) fn channel_send(
     let now = now_ms();
     hub.mail.with(hub, |store| {
         let mut read_only = false;
+        let mut level = None;
         if let Some((from_key, _, open)) = from {
             let rows = directory::rows(hub, store, None);
             allowed(hub, store, &rows, (from_key, to.0), open)?;
-            let level = |key: &str| rows.iter().find(|r| r.key == key).map(|r| r.level);
-            read_only = to.0.starts_with("crewmate:") && level(from_key) < level(to.0);
+            let level_of = |key: &str| rows.iter().find(|r| r.key == key).map(|r| r.level);
+            read_only = to.0.starts_with("crewmate:") && level_of(from_key) < level_of(to.0);
+            level = level_of(from_key).filter(|_| !read_only);
         }
         let party = |(key, name): (&str, &str)| Party {
             name: name.into(),
@@ -160,6 +162,7 @@ pub(crate) fn channel_send(
             state: State::Waiting,
             reason: None,
             nudged: false,
+            level,
             not_before: 0,
             delivered_at: None,
             read_at: None,

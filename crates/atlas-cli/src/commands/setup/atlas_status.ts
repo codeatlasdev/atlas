@@ -309,13 +309,15 @@ function registerTalk(pi: Api): void {
 	);
 }
 
-/** omp's name for another omp session's main agent, or one of its subagents. */
-const OTHER_SESSION = /^agent:\/\/(\d+)(?:\/[^?]*)?$/;
+/** omp's name for another omp session: its process id, alone or before a subagent's id (`parsePeerAddress` of omp). */
+const OTHER_SESSION = /^agent:\/\/(\d+)(?=$|[/?#])/i;
+/** The most bytes of a message of Atlas. */
+const TEXT_MAX = 8 * 1024;
 
 /**
  * `write agent://<pid>` reaches another session behind Atlas's back: send it through Atlas instead, so the person sees
- * it and Atlas's rules hold. A process Atlas does not know is omp's business. `agent://<name>` (this session's own
- * subagents) is never touched.
+ * it and Atlas's rules hold. Only a process Atlas knows no agent in is omp's business: whatever else stops Atlas
+ * stops the write. `agent://<name>` (this session's own subagents) is never touched.
  */
 function routeNative(pi: Api): void {
 	pi.on("tool_call", async (event) => {
@@ -323,6 +325,13 @@ function routeNative(pi: Api): void {
 		if (event.toolName !== "write" || typeof input?.path !== "string" || typeof input.content !== "string") return undefined;
 		const pid = OTHER_SESSION.exec(input.path)?.[1];
 		if (!pid) return undefined;
+		// Checked here: neither fits in a command line, and a send that never started says nothing.
+		if (Buffer.byteLength(input.content) > TEXT_MAX || input.content.includes("\0")) {
+			return {
+				block: true,
+				reason: "Atlas did not send this: a message to another session holds 8 KB of text at most. Write it to a file and send its path with atlas_agent_send.",
+			};
+		}
 		const r = await atlas(["send", "--", `pid:${pid}`, input.content]);
 		if (r.ok) {
 			const to = String(r.answer.to);
@@ -331,10 +340,11 @@ function routeNative(pi: Api): void {
 				reason: `Delivered through Atlas to "${to}" (message ${String(r.answer.id)}). Do not send it again. To go on talking to it use atlas_agent_send or atlas_agent_ask with to="${to}".`,
 			};
 		}
-		// Atlas's own rules (talk turned off, an agent that may do more) are not to be walked around.
-		return r.answer.code === "mail.refused" && r.answer.reason !== "unknown_name" && r.answer.reason !== "unknown_sender"
-			? { block: true, reason: `Atlas did not send this: ${r.text}` }
-			: undefined;
+		if (r.answer.reason === "unknown_name") return undefined;
+		return {
+			block: true,
+			reason: `Atlas did not send this: ${r.text || "the atlas command did not run"}\nDo what "next" says, or reach the agent with atlas_agent_send; tell your person if Atlas stays unavailable.`,
+		};
 	});
 }
 

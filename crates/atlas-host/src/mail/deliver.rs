@@ -14,6 +14,8 @@ use std::time::Duration;
 use atlas_core::heavy::now_ms;
 use serde_json::{Value, json};
 
+use super::directory::Row;
+use super::send::outgrown;
 use super::store::{Message, State, Store};
 use super::{crewmates, directory, end, hold, read, update, who};
 use crate::server::Hub;
@@ -193,8 +195,27 @@ fn mail_of(hub: &Hub, pane: &str, agent: &str, (carries, proves): (bool, bool)) 
         if !carries {
             return None;
         }
+        let rows = directory::rows(hub, store, None);
+        let mine = still_allowed(hub, store, &rows, mine);
         hand_over(hub, store, mine)
     })
+}
+
+/// End, as refused, the waiting messages of `mine` whose receiver may by now do more than their sender; the rest.
+pub(super) fn still_allowed(
+    hub: &Hub,
+    store: &mut Store,
+    rows: &[Row],
+    mut mine: Vec<Message>,
+) -> Vec<Message> {
+    mine.retain(|m| {
+        let refused = m.state == State::Waiting && outgrown(m, rows);
+        if refused {
+            end(hub, store, &m.id, State::Refused, Some("more_power"));
+        }
+        !refused
+    });
+    mine
 }
 
 /// The waiting messages of one session, oldest first, as far as they fit, each marked delivered before it leaves.
@@ -249,6 +270,7 @@ pub(crate) async fn run(hub: Weak<Hub>) {
 
 /// One tick: take the answers of the channels, then each waiting message one step.
 pub(crate) async fn run_once(hub: &Arc<Hub>) {
+    hub.mail.with(hub, |store| store.prune(now_ms()));
     let channels = hub.clone();
     let _ = tokio::task::spawn_blocking(move || crate::channels::settle(&channels)).await;
     if !hub.mail.has_open() {
@@ -300,6 +322,10 @@ fn step(hub: &Arc<Hub>) -> Steps {
             if m.state == State::Waiting && m.not_before > now {
                 continue;
             }
+            if m.state == State::Waiting && outgrown(&m, &rows) {
+                end(hub, store, &m.id, State::Refused, Some("more_power"));
+                continue;
+            }
             let Some(key) = &m.to.key else { continue };
             let Some(row) = rows.iter().find(|r| &r.key == key) else {
                 // A chat out of the list still exists; a terminal that left it may only not have reported yet.
@@ -313,6 +339,13 @@ fn step(hub: &Arc<Hub>) -> Steps {
                 } else if let Some(conversation) = key.strip_prefix("chat:")
                     && (m.from.is_person() || !store.quiet)
                 {
+                    if let Some(row) = directory::chat_row(hub, store, conversation)
+                        && m.state == State::Waiting
+                        && outgrown(&m, &[rows.as_slice(), &[row]].concat())
+                    {
+                        end(hub, store, &m.id, State::Refused, Some("more_power"));
+                        continue;
+                    }
                     chats.push((m.clone(), conversation.to_string()));
                 }
                 continue;
@@ -492,6 +525,7 @@ mod tests {
             expires_at: 0,
             state: State::Waiting,
             reason: None,
+            level: None,
             not_before: 0,
             nudged: false,
             delivered_at: None,

@@ -55,7 +55,10 @@ fn markdown(chat: &Value) -> String {
     }
     for line in chat["events"].as_array().into_iter().flatten() {
         if let Some(text) = line["prompt"]["text"].as_str() {
-            let _ = write!(md, "\n## {}\n\n{text}\n", t!("cmd_chat_md_you"));
+            let who = line["prompt"]["from"]["name"]
+                .as_str()
+                .map_or_else(|| t!("cmd_chat_md_you"), Into::into);
+            let _ = write!(md, "\n## {who}\n\n{text}\n");
         }
         let event = &line["event"];
         match str_of(event, "type") {

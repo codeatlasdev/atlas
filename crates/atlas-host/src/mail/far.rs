@@ -420,7 +420,7 @@ pub(super) fn take(hub: &Arc<Hub>, conn: u64, mut work: Work) -> Result<Value, F
     // Kept only as far as a crewmate here may be told.
     for a in &mut work.agents {
         a.projects.retain(|p| projects.contains(p));
-        a.name = a.name.replace('@', "-");
+        a.name = atlas_core::agents::clean_name(&a.name);
     }
     work.agents.retain(|a| !a.projects.is_empty());
     hub.mail.far.lock().insert(

@@ -546,7 +546,7 @@ fn send(hub: &Arc<Hub>, conversation: &str, message: Message) -> Answered {
         may_start(cx.hub, inner)?;
         let message = upload::stored(cx.hub, inner, message)?;
         let draft = inner.record.draft.take();
-        if inner.record.running.is_some() || !inner.record.queue.is_empty() {
+        if inner.record.running.is_some() || inner.goes_next(cx.hub).is_some() {
             let ledger = inner.record.ledger.clone();
             inner.record.mark(&message.client_id, SendState::Accepted);
             inner.record.queue.push(message);
@@ -672,11 +672,13 @@ fn queue(hub: &Arc<Hub>, conversation: &str, op: QueueOp) -> Answered {
             QueueOp::Resume => {
                 released(inner)?;
                 inner.record.paused = false;
-                if inner.record.running.is_none() && !inner.record.queue.is_empty() {
+                if inner.record.running.is_none()
+                    && let Some(at) = inner.goes_next(cx.hub)
+                {
                     may_start(cx.hub, inner)?;
-                    let next = inner.record.queue.remove(0);
+                    let next = inner.record.queue.remove(at);
                     if let Err(failure) = inner.start_turn(cx, next.clone(), out) {
-                        inner.record.queue.insert(0, next);
+                        inner.record.queue.insert(at, next);
                         inner.record.paused = true;
                         return Err(failure);
                     }

@@ -290,6 +290,10 @@ A Codex helper that asks runs its shell commands in a sandbox that cannot reach 
 | Waiting for a permission, or with a line you typed and did not send | waits; nothing is typed | | |
 | Session ended | refused, with the command that resumes it | | |
 
+The rules hold when a message is handed over, not only when it is sent: one that waited while its receiver was given more permission is refused then (`more_power`), and in a chat's queue it stays for you. `atlas agent quiet on` also holds what agents left in a chat's queue until it is off again, and refuses an agent starting a helper, whose report could not arrive.
+
+An agent writes to a chat only as itself: it cannot edit, move or resume the queue or change what is typed in the composer, and takes out only what it queued. One Atlas cannot put a name to writes to nothing. A name holds letters, digits and `_ - . /`.
+
 A question (`atlas agent ask`) can always be answered. The agent it was asked of replies once to the one that asked, even when that one may do more without asking; the answer is marked as data written by another agent, not orders. Everything else from an agent that asks before acting to one that does not is refused: a message, a question, a second reply.
 
 Nothing limits how many messages agents exchange or for how long. Only a runaway is slowed, never refused, and the send says so (`slowed_secs`, and `why: slowed` while it waits): the same text to the same agent again waits 30 s more each time (5 minutes at most), and more than 10 messages between two agents within 10 seconds wait 2 s more each (a minute at most). The one answer to an open question is never held. `atlas agent quiet on` stops all of it.

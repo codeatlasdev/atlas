@@ -16,7 +16,7 @@ const schema: Record<string, () => unknown> = {};
 for (const kind of ["string", "number", "boolean", "array", "object", "optional", "describe"]) schema[kind] = () => schema;
 
 beforeAll(async () => {
-	// `pid:1` is an agent Atlas knows, `pid:2` is not, `pid:3` may do more.
+	// `pid:1` is an agent Atlas knows, `pid:2` is not, `pid:3` may do more, and for `pid:4` hostd is down.
 	writeFileSync(
 		join(dir, "atlas"),
 		`#!/bin/sh
@@ -25,6 +25,7 @@ case "$*" in
   *pid:1*) echo '{"ok":true,"to":"shop/omp","id":"ab12cd34"}' ;;
   *pid:2*) echo '{"ok":false,"code":"mail.refused","reason":"unknown_name"}'; exit 1 ;;
   *pid:3*) echo '{"ok":false,"code":"mail.refused","reason":"more_power"}'; exit 1 ;;
+  *pid:4*) echo '{"ok":false,"code":"mail.hostd_down"}'; exit 1 ;;
   *intro*) echo '{"ok":true,"text":"You are the agent \\"shop/claude\\" in Atlas."}' ;;
   *) echo '{"ok":true}' ;;
 esac
@@ -51,7 +52,7 @@ afterAll(() => {
 	rmSync(dir, { recursive: true, force: true });
 });
 
-const write = (path: string) => handlers.get("tool_call")![0]!({ toolName: "write", input: { path, content: "hi" } }, {});
+const write = (path: string, content = "hi") => handlers.get("tool_call")![0]!({ toolName: "write", input: { path, content } }, {});
 
 test.skipIf(process.platform === "win32")("a session in an Atlas chat gets the tools and is told who it is, once", async () => {
 	expect([...tools.keys()].sort()).toEqual(
@@ -69,6 +70,11 @@ test.skipIf(process.platform === "win32")("omp's own write to another session go
 	expect(await write("agent://1")).toMatchObject({ block: true, reason: expect.stringContaining('"shop/omp"') });
 	expect(await write("agent://2")).toBeUndefined();
 	expect(await write("agent://3")).toMatchObject({ block: true, reason: expect.stringContaining("more_power") });
+	// Nothing but "no such agent" lets omp deliver it itself.
+	expect(await write("agent://4")).toMatchObject({ block: true, reason: expect.stringContaining("hostd_down") });
+	expect(await write("agent://3?x=1")).toMatchObject({ block: true });
+	expect(await write("agent://2", "x".repeat(8193))).toMatchObject({ block: true, reason: expect.stringContaining("8 KB") });
+	expect(await write("agent://2", "a\0b")).toMatchObject({ block: true });
 	// Its own subagents are omp's.
 	expect(await write("agent://Reviewer")).toBeUndefined();
 	expect(readFileSync(calls, "utf8")).not.toContain("Reviewer");

@@ -489,8 +489,9 @@ impl Chats {
     }
 }
 
-/// An agent may read, send, queue and stop. What only a person decides: an answer to a permission, the trust of a
-/// folder, the permission mode, the raw frames, deleting a chat and handing its session over.
+/// An agent may read, send, take out what it queued and stop. What only a person decides: an answer to a permission,
+/// the trust of a folder, the permission mode, the raw frames, deleting a chat, handing its session over, and what
+/// waits in its queue or its composer.
 fn for_a_person(cmd: &Cmd) -> bool {
     matches!(
         cmd,
@@ -503,7 +504,50 @@ fn for_a_person(cmd: &Cmd) -> bool {
             | Cmd::ChatRelease { .. }
             | Cmd::ChatProfile { .. }
             | Cmd::ChatToCrewmate { .. }
+            | Cmd::ChatDraft { .. }
+            | Cmd::ChatQueue {
+                op: QueueOp::Edit { .. } | QueueOp::Move { .. } | QueueOp::Resume,
+                ..
+            }
     )
+}
+
+/// Who wrote the message `client_id` waiting in the queue: `None` nothing of that id waits, `Some(None)` the person.
+pub(crate) fn queued_from(
+    hub: &Hub,
+    conversation: &str,
+    client_id: &str,
+) -> Option<Option<String>> {
+    let open = hub.chat.open.lock().get(conversation).cloned();
+    let from = |queue: &[driver::Message]| {
+        let m = queue.iter().find(|m| m.client_id == client_id)?;
+        let from = m.shown.as_ref().and_then(|s| s.from.as_ref());
+        Some(from.map(|f| f.name.clone()))
+    };
+    match open {
+        Some(chat) => from(&chat.inner.lock().record.queue),
+        None => from(&record::load(&hub.dir, conversation)?.queue),
+    }
+}
+
+/// The talk is on again: the chats that held an agent's words go on.
+pub(crate) fn go_on(hub: &Arc<Hub>) {
+    if hub.chat.held() {
+        return;
+    }
+    let chats: Vec<_> = hub.chat.open.lock().values().cloned().collect();
+    for chat in chats {
+        chat.with(hub, |inner, cx, out| {
+            if inner.record.running.is_none()
+                && !inner.record.paused
+                && !inner.releasing
+                && inner.goes_next(hub).is_some()
+                && commands::may_start(hub, inner).is_ok()
+            {
+                inner.next(cx, out);
+            }
+        });
+    }
 }
 
 /// The chats that have an engine, for `running_list`.

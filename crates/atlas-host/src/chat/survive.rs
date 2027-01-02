@@ -466,7 +466,7 @@ impl Inner {
         }
         self.next_aside(cx, out);
         if self.record.running.is_none() {
-            if !self.record.paused && !self.record.queue.is_empty() {
+            if !self.record.paused && self.goes_next(cx.hub).is_some() {
                 self.next(cx, out);
             } else {
                 self.rest(cx);

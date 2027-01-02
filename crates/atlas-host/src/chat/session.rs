@@ -286,12 +286,27 @@ impl Inner {
         saved
     }
 
-    /// Start the turn of the first message that waits.
+    /// The first message of the queue that may start now. An agent's waits while the talk between agents is off, and
+    /// stays for the person when this chat may by now do more without asking than the one that wrote it.
+    pub(super) fn goes_next(&self, hub: &Hub) -> Option<usize> {
+        let quiet = crate::mail::quiet_on(hub);
+        let level = crate::mail::level(&self.record.agent, self.record.mode.as_deref(), &[]);
+        self.record.queue.iter().position(|m| {
+            m.shown.as_ref().is_none_or(|s| {
+                !(quiet && s.from.is_some()) && s.level.is_none_or(|had| had >= level)
+            })
+        })
+    }
+
+    /// Start the turn of the first message that may.
     pub(super) fn next(&mut self, cx: &Cx<'_>, out: &mut Outs) {
-        let next = self.record.queue.remove(0);
+        let Some(at) = self.goes_next(cx.hub) else {
+            return;
+        };
+        let next = self.record.queue.remove(at);
         // One save takes it from the queue and says it runs: a crash between two could lose it.
         if let Err(failure) = self.start_turn(cx, next.clone(), out) {
-            self.record.queue.insert(0, next);
+            self.record.queue.insert(at, next);
             let why = String::from(failure);
             self.say(cx.hub, "turn_failed", &[("why", &why)], Map::new());
             self.record.paused = true;
@@ -915,7 +930,7 @@ impl Inner {
             journal::remove(&dir);
         }
         cx.chat.ended.send_modify(|n| *n += 1);
-        let waiting = !self.record.queue.is_empty();
+        let waiting = self.goes_next(cx.hub).is_some();
         // The folder, or a terminal, may have changed since, or hostd is on its way out: the queue then waits for the
         // person.
         if waiting
@@ -927,7 +942,7 @@ impl Inner {
         if !self.releasing && !self.record.paused && waiting {
             self.next(cx, out);
         } else {
-            if waiting {
+            if !self.record.queue.is_empty() {
                 self.queue_changed(cx.hub);
             }
             self.save(cx.hub);
